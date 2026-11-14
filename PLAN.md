@@ -249,6 +249,12 @@ Priority queue (user gates in brackets):
 
 ## In Progress
 
+### Case 02e with COUPLED (`codex/cc-silicone-coupled`) - started 2026-11-14
+
+- [ ] Step 1: COUPLED gas off at A-V, B-V; W within 1 % of FBNS vaporous.
+- [ ] Step 2: COUPLED gas on (equilibrium) at A-G, B-G; taps, plateau, gas region, overlays.
+- [ ] Step 3 (only if step 2 converges): shaft-deflection iteration.
+
 ### Audit quick-win batch (`codex/audit-quickwins`) — priority-queue item 2
 
 Complete 2026-08-05. Evidence and the deliberate exclusions are in
