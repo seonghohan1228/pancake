@@ -213,7 +213,7 @@ PANCAKE_EXE=$PWD/build-linux/pancake PANCAKE_NPROC=12 PANCAKE_MPI=mpirun \
 - Gaseous model assumes instantaneous equilibrium release, which is an upper
   bound on the cavity. Real release lags, so the cavity would be smaller.
 
-## COUPLED method comparison (2026-11-14, `codex/cc-silicone-coupled`)
+## COUPLED method comparison (2026-11-14, `silicone-coupled`)
 
 Question: does the COUPLED method with local phase equilibrium, used for the
 LGE tester predictions, reproduce the measured plateau pressure, tap profile

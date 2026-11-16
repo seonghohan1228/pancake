@@ -249,7 +249,7 @@ Priority queue (user gates in brackets):
 
 ## In Progress
 
-### Case 02e with COUPLED (`codex/cc-silicone-coupled`) - started 2026-11-14
+### Case 02e with COUPLED (`silicone-coupled`) - started 2026-11-14
 
 - [ ] Step 1: COUPLED gas off at A-V, B-V; W within 1 % of FBNS vaporous.
 - [ ] Step 2: COUPLED gas on (equilibrium) at A-G, B-G; taps, plateau, gas region, overlays.
