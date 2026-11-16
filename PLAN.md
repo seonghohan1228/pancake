@@ -249,7 +249,7 @@ Priority queue (user gates in brackets):
 
 ## In Progress
 
-### LGE mixture rerun at c = 0.274 (`codex/cc-lge-mix-c274`) - started 2026-11-14
+### LGE mixture rerun at c = 0.274 (`lge-mix-c274`) - started 2026-11-14
 
 - [x] Parameterize the 02f composition (default 0.30), neutral config check.
 - [x] Confirm unclamped nu(c,T) and strict bubble-pressure support at 0.274.

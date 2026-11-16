@@ -2,8 +2,10 @@
 
 ## 2026-11-14 - Make the 02f refrigerant mass fraction a parameter
 
-Branch `codex/cc-lge-mix-c274`, based on 57b0b32 (the source of the accepted
+Branch `lge-mix-c274`, based on 57b0b32 (the source of the accepted
 lge-thermal-v2-20261029 X runs; the COUPLED 02f driver is not on `main`).
+(Renamed 2026-11-16 from `codex/cc-lge-mix-c274`: the repository rule since 7dda4df names
+branches `<scope>` with no prefix. Commits unchanged.)
 
 - The dissolved R410A mass fraction was hard-coded as 0.30 in `run_gas.py`
   (initial field, both axial ends, groove `inlet_species`, prepared reference
