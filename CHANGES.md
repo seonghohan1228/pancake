@@ -1,5 +1,24 @@
 # Change Log
 
+## 2026-12-02 - Python GUI; solver `--check` and `--print-config` (`python-gui`)
+
+- New `python_gui/`: the pancake GUI in Python (Dear PyGui 2.3.1 + numpy). One module
+  per C++ GUI file, same names, labels, layout and workflow; it writes the case file
+  and runs `pancake.exe` like `pancake_gui.exe`. Same command-line flags plus
+  `--solver`. Own settings files (`settings_python.txt`, `imgui_python.ini`) so the
+  two GUIs do not overwrite each other. Why: LGE engineers and their coding agents
+  can read and change Python more easily than the ImGui/D3D11 code.
+- Solver flags `--print-config` (full config with defaults, no MPI) and `--check`
+  (load tables, validate, print `warning:`/`error:` lines, exit 1 on errors). Why:
+  the Python GUI uses the solver's own parser and validation instead of a second
+  copy of `src/config.hpp`. CTest: `test_cli_check_example`, `test_cli_check_rejects`,
+  `test_cli_print_config`.
+- Checks: 40 pytest tests (the C++ case-model tests ported, byte-identical open/save
+  of every example, result reading, solver runner); key results of the steady example
+  equal the C++ GUI's to 10 digits; the 19 screenshot screens compared side by side.
+- Known differences: no drag re-docking, no per-option combo tooltips, opaque polar
+  fill; zero-by-symmetry load components can differ by ~1e-13 N (libm rounding).
+
 ## 2026-11-27 - GUI manual support: rotating-load example, c/R as a number, guide screenshots (`lge-manual`)
 
 - New synthetic example `examples/load_table_rotating.csv` (1800 + 400 sin 2phi N, direction

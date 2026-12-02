@@ -275,6 +275,10 @@ Plan: `docs/GUI_LGE_PLAN.md` (approved 2026-11-26, D1-D8 as recommended).
   number (2026-11-27, `lge-manual`).
 - [x] Live steady monitor (per outer iteration), field-view refresh setting, kept-settings
   note, scripted runs leave user settings alone (2026-11-27, `monitor-live`).
+- [x] Python GUI (`python_gui/`, Dear PyGui, 2026-12-02, `python-gui`): port of every
+  `src/gui` screen with the same names; config parsing and validation by the solver
+  (`--print-config`, `--check`); 40 pytest checks; screenshots match the C++ GUI.
+- [ ] Python GUI: draggable re-docking and per-option combo tooltips (Dear PyGui limits).
 
 ### Storage layout and run-data hygiene (`storage-layout`, 2026-11-13)
 

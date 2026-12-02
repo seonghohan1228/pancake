@@ -4,6 +4,7 @@
 #include <exception>
 #include <fstream>
 #include <iomanip>
+#include <iostream>
 #include <filesystem>
 #include <limits>
 #include <sstream>
@@ -226,21 +227,62 @@ void append_motion_csv(const fs::path& path, bool header, double t, int step,
 }
 }
 
+/// `--print-config`: writes the full config (defaults filled in) to stdout.
+/// `--check`: loads the config and its tables, validates, and prints one
+/// `warning: ...` or `error: ...` line per finding; exit code 1 on errors.
+/// Without `-c`, `--print-config` prints the defaults and `--check` checks the
+/// config.txt next to the executable (the file a plain run would use).
+int run_config_tool(const fs::path& config_path, bool config_given, bool check_only) {
+    try {
+        SimulationConfig cfg;
+        if (config_given || (check_only && fs::exists(config_path))) cfg.load_from_file(config_path);
+        if (!check_only) {
+            std::cout << cfg.to_config_text();
+            return 0;
+        }
+        std::vector<std::string> errors;
+        std::vector<std::string> warnings;
+        std::vector<std::string> table_errors;
+        FluidProperties::load_config_property_tables(cfg, table_errors);
+        JournalMotion::load_config_load_table(cfg, table_errors);
+        cfg.validate(errors, warnings);
+        errors.insert(errors.end(), table_errors.begin(), table_errors.end());
+        for (const auto& w : cfg.parse_warnings) std::cout << "warning: " << w << '\n';
+        for (const auto& w : warnings) std::cout << "warning: " << w << '\n';
+        for (const auto& e : errors) std::cout << "error: " << e << '\n';
+        return errors.empty() ? 0 : 1;
+    } catch (const std::exception& ex) {
+        std::cout << "error: " << ex.what() << '\n';
+        return 1;
+    }
+}
+
 int main(int argc, char** argv) {
     fs::path config_path = executable_directory(argc > 0 ? argv[0] : nullptr) / "config.txt";
+    bool config_given = false;
+    bool check_only = false;
+    bool print_config = false;
     int petsc_argc = argc > 0 ? 1 : 0;
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
         if (arg == "-c" || arg == "--config") {
             if (i + 1 < argc) {
                 config_path = argv[i + 1];
+                config_given = true;
                 i++;
             }
+        } else if (arg == "--check") {
+            check_only = true;
+        } else if (arg == "--print-config") {
+            print_config = true;
         } else {
             argv[petsc_argc++] = argv[i];
         }
     }
     argc = petsc_argc;
+
+    // Front-end modes (Python GUI, scripts): no MPI, no output folder.
+    if (check_only || print_config) return run_config_tool(config_path, config_given, check_only);
 
     const PetscErrorCode initialization_error=PetscInitialize(&argc, &argv, nullptr, nullptr);
     if (initialization_error) return initialization_error;
