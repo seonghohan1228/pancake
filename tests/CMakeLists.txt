@@ -153,3 +153,14 @@ target_link_libraries(test_gui_case_model PRIVATE pancake_core)
 target_compile_definitions(test_gui_case_model PRIVATE PANCAKE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 pancake_deploy_mingw_runtime(test_gui_case_model)
 add_test(NAME test_gui_case_model COMMAND test_gui_case_model)
+
+# Front-end flags of the solver (used by the Python GUI): --check passes a shipped
+# example, fails a broken config; --print-config prints the defaults.
+add_test(NAME test_cli_check_example
+    COMMAND $<TARGET_FILE:pancake> --check -c ${CMAKE_SOURCE_DIR}/examples/example_steady.txt)
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/cli_check_bad.txt "c = -1\n")
+add_test(NAME test_cli_check_rejects
+    COMMAND $<TARGET_FILE:pancake> --check -c ${CMAKE_CURRENT_BINARY_DIR}/cli_check_bad.txt)
+set_tests_properties(test_cli_check_rejects PROPERTIES WILL_FAIL TRUE)
+add_test(NAME test_cli_print_config COMMAND $<TARGET_FILE:pancake> --print-config)
+set_tests_properties(test_cli_print_config PROPERTIES PASS_REGULAR_EXPRESSION "n_theta_global = ")

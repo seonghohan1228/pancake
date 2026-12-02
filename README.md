@@ -267,6 +267,17 @@ cd /c/Dev/pancake/build-windows-mingw
 mpiexec -n 2 ./pancake.exe -c config.txt
 ```
 
+Check or expand a config without running (no MPI, no output folder):
+
+```bash
+./pancake.exe -c config.txt --check         # prints "warning: ..." / "error: ..."; exit 1 on errors
+./pancake.exe -c config.txt --print-config  # every key with its value, defaults filled in
+./pancake.exe --print-config                # the default config
+```
+
+The Python GUI (`python_gui/`) uses these two flags instead of its own config
+parser, so both GUIs validate a case with the solver's own rules.
+
 GUI:
 
 ```bash
@@ -292,7 +303,8 @@ all checked-in tests pass.
 `pancake_gui.exe` is a design tool for compressor-bearing engineers (Dear ImGui
 + ImPlot on Win32 + Direct3D 11; sources in `src/gui/`, see `BUILD.md`,
 `docs/GUI_ARCHITECTURE.md`, plan `docs/GUI_LGE_PLAN.md`, terms
-`docs/GUI_GLOSSARY.md`). It drives `pancake.exe` as a subprocess.
+`docs/GUI_GLOSSARY.md`). It drives `pancake.exe` as a subprocess. A Python
+version with the same screens lives in `python_gui/` (see `python_gui/README.md`).
 
 **Workflow.** A tree on the left (Geometry, Fluid, Operating conditions,
 Boundary conditions, Mesh, Solution, Results) with a status light per step:
