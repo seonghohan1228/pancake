@@ -278,6 +278,7 @@ Plan: `docs/GUI_LGE_PLAN.md` (approved 2026-11-26, D1-D8 as recommended).
 - [x] Python GUI (`python_gui/`, Dear PyGui, 2026-12-02, `python-gui`): port of every
   `src/gui` screen with the same names; config parsing and validation by the solver
   (`--print-config`, `--check`); 40 pytest checks; screenshots match the C++ GUI.
+- [x] Both GUIs: a relative `--open` path runs (2026-12-03, `open-path`).
 - [ ] Python GUI: draggable re-docking and per-option combo tooltips (Dear PyGui limits).
 
 ### Storage layout and run-data hygiene (`storage-layout`, 2026-11-13)

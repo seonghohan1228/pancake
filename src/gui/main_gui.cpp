@@ -234,7 +234,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show_command) {
             const std::wstring flag = argv[i];
             if (flag == L"--run") app.startup_run = true;
             else if (i + 1 >= argc) break;
-            else if (flag == L"--open") app.startup_case = argv[++i];
+            else if (flag == L"--open") app.startup_case = std::filesystem::absolute(argv[++i]);
             else if (flag == L"--screenshots") app.startup_screenshots = argv[++i];
             else if (flag == L"--fluids") app.startup_fluids = argv[++i];
             else if (flag == L"--size") {

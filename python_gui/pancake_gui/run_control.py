@@ -448,8 +448,10 @@ class RunControl:
                 self.app.queue.clear()
                 return
             spec.ranks = job.cores
-        spec.config_file = Path(job.config_file)
-        spec.working_dir = Path(job.config_file).parent
+        # Absolute: the solver starts in the case folder, so a relative path
+        # would no longer point at the case.
+        spec.config_file = Path(job.config_file).absolute()
+        spec.working_dir = spec.config_file.parent
         spec.diagnostics_csv = Path(job.output_dir) / "diagnostics.csv"
         transient = job.config.get("solution_mode") == "TRANSIENT"
         spec.end_t = job.config.get_float("end_t") if transient else 0.0
