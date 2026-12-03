@@ -337,8 +337,10 @@ void GuiApp::launch_next() {
         }
         spec.ranks = job.cores;
     }
-    spec.config_file = job.config_file;
-    spec.working_dir = job.config_file.parent_path();
+    // Absolute: the solver starts in the case folder, so a relative path
+    // would no longer point at the case.
+    spec.config_file = fs::absolute(job.config_file);
+    spec.working_dir = spec.config_file.parent_path();
     spec.diagnostics_csv = job.output_dir / "diagnostics.csv";
     spec.end_t = job.config.solution_mode == SolutionMode::TRANSIENT ? job.config.end_t : 0.0;
     spec.steady_state = job.config.solution_mode == SolutionMode::STEADY_STATE;

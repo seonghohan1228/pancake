@@ -1,5 +1,16 @@
 # Change Log
 
+## 2026-12-03 - Both GUIs: relative `--open` path runs (`open-path`)
+
+- `pancake_gui.exe` and the Python GUI make the `--open` path absolute, and pass an
+  absolute config path to the solver. Why: the GUI starts the solver in the case
+  folder, so `--open examples\example_steady.txt --run` handed the solver a path
+  relative to the wrong folder; the solver fell back to defaults and failed
+  validation. File > Open always gave absolute paths and was not affected.
+- Checks: both GUIs run `--open examples\example_steady.txt --run` from the parent
+  folder and give the same key results (15 keys, only `duration_s` differs); Python
+  GUI tests 40/40.
+
 ## 2026-12-02 - Python GUI; solver `--check` and `--print-config` (`python-gui`)
 
 - New `python_gui/`: the pancake GUI in Python (Dear PyGui 2.3.1 + numpy). One module

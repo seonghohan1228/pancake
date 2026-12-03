@@ -48,7 +48,7 @@ def parse_arguments(app: GuiApp, argv: list[str]) -> tuple[int, int]:
             break
         elif flag == "--open":
             i += 1
-            app.startup_case = Path(argv[i])
+            app.startup_case = Path(argv[i]).absolute()
         elif flag == "--screenshots":
             i += 1
             app.startup_screenshots = Path(argv[i])
