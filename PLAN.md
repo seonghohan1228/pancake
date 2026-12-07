@@ -358,6 +358,12 @@ Plan: `docs/GUI_LGE_PLAN.md` (approved 2026-11-26, D1-D8 as recommended).
 - [ ] Correct the F_5/2 fit citation in `mixed_lubrication.hpp` (Hu et al. 1994).
 - [ ] Wet/loaded parasitic reference and known-mass load check (experimental, outside this repo).
 
+### Case 02e with COUPLED (`silicone-coupled`) - started 2026-11-14
+
+- [ ] Step 1: COUPLED gas off at A-V, B-V; W within 1 % of FBNS vaporous.
+- [ ] Step 2: COUPLED gas on (equilibrium) at A-G, B-G; taps, plateau, gas region, overlays.
+- [ ] Step 3 (only if step 2 converges): shaft-deflection iteration.
+
 ### Audit quick-win batch (`codex/audit-quickwins`) — priority-queue item 2
 
 Complete 2026-08-05. Evidence and the deliberate exclusions are in

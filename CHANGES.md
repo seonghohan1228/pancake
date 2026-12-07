@@ -549,6 +549,19 @@ lge-thermal-v2-20261029 X runs; the COUPLED 02f driver is not on `main`).
   `_sep27_common` suffixes. `experiment.json` is unchanged.
 - No solver source change. `run_steady.py --self-check` passes with the new file.
 
+## 2026-11-14 - Case 02e silicone rig with the COUPLED method
+
+Branch `silicone-coupled` from 57b0b32, the COUPLED source of the
+accepted LGE mixture runs. Commit the 02e scripts, template and README from
+`codex/silicone-rig` (they were untracked) and add `run_coupled.py`, which
+pins the journal at the converged FBNS positions and changes only the
+method-required settings (listed in the 02e README). Reason: the optical-rig
+validation used FBNS with LOCAL_PSAT and the LGE predictions used COUPLED
+with phase equilibrium; the two methods were never run on one case. No
+solver change.
+(Renamed 2026-11-16 from `codex/cc-silicone-coupled`: the repository rule since 7dda4df names
+branches `<scope>` with no prefix. Commits unchanged.)
+
 ## 2026-09-29 - Remove the pressure-work sensitivity option
 
 Remove the optional liquid pressure-work source, configuration switch,
