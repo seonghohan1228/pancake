@@ -677,9 +677,12 @@ int main(int argc, char** argv) {
                     }
                     if (coupled) {
                         const auto scales = coupled_balance_scales(fields, mesh);
+                        // Global conservation cannot be tighter than the inner residual it sums.
+                        const double balance_tolerance = std::min(cfg.coupling_tolerance,
+                            std::max(1e-8, cfg.coupled_nonlinear_tolerance));
                         energy_balanced = energy_balanced && coupled_stats.converged &&
-                            std::abs(coupled_stats.oil_balance) / std::max(scales.oil, 1e-30) < std::min(cfg.coupling_tolerance, 1e-8) &&
-                            std::abs(coupled_stats.species_balance) / std::max(scales.species, 1e-30) < std::min(cfg.coupling_tolerance, 1e-8) &&
+                            std::abs(coupled_stats.oil_balance) / std::max(scales.oil, 1e-30) < balance_tolerance &&
+                            std::abs(coupled_stats.species_balance) / std::max(scales.species, 1e-30) < balance_tolerance &&
                             std::isfinite(coupled_stats.volume_error) &&
                             coupled_stats.volume_error < cfg.coupling_tolerance;
                         if (cfg.cross_film_thermal_model == CrossFilmModel::FINITE_VOLUME) {

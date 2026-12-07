@@ -98,6 +98,9 @@ struct Solver::Impl {
 #pragma GCC diagnostic pop
 #endif
 #endif
+        // Allow -coupled_mat_fd_coloring_err/_umin; defaults are unchanged without options.
+        check(PetscObjectSetOptionsPrefix(reinterpret_cast<PetscObject>(coloring),"coupled_"));
+        check(MatFDColoringSetFromOptions(coloring));
         check(MatFDColoringSetUp(jacobian,colors,coloring));
         check(ISColoringDestroy(&colors));
         check(SNESCreate(MPI_COMM_WORLD,&snes));
@@ -408,7 +411,7 @@ std::array<double,3> internal_energies(double t,double p,const SimulationConfig&
 }
 
 double admissibility_roundoff(double tolerance) {
-    return std::max(1e-9,std::min(tolerance,1e-8));
+    return std::max(1e-9,std::min(tolerance,1e-7));
 }
 bool pressure_admissible(double p,double pv,double p_scale,double tolerance) {
     return p-pv>=-admissibility_roundoff(tolerance)*p_scale;

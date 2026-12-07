@@ -1,0 +1,27 @@
+{
+  "status": "conditional_surrogate_authorized_for_execution",
+  "user_confirmation": "Pressure sensor inside chamber; groove and both ends share chamber pressure. Exposed surfaces in liquid at roughly TC0. Fluid is undersaturated, with measured roughly30% before run; concentration basis remains unverified.",
+  "concentration": "Fixed chart30% viscosity curve, no tracked dissolved/free species or release; never reinterpret as measured mass fraction.",
+  "pressure": "Each measured bar-absolute mean times100000 at both ends and groove.",
+  "cavity": "Explicit zero-Pa-absolute oil-vapor-limit surrogate with refrigerant release suppressed. This is not measured mixture bubble pressure or R410A partial pressure.",
+  "thermal_analogs": {
+    "cp_J_kg_K": 2010.0,
+    "conductivity_W_m_K": 0.13,
+    "beta_1_K": "0.7284/rho(T_C)",
+    "steel_conductivity_W_m_K": 15.0
+  },
+  "thermal_analog_basis": "Reuse BVC32-PVE cp/k and304 stainless analogs with pure-oil rho(T_C)=954.9-0.7284*T_C; cooling uses local rho and beta=0.7284/rho. None is a measured mixture thermal property.",
+  "temperature": "TC0 supplies feed and liquid bath; film, shaft and housing temperatures solved. TC2 only referenceS and sensor comparison.",
+  "rotation": "All selected motorRPM signs negative, same as pure-oil baseline; inherit its positive-theta-following-rotation frame and sensor coordinates. Motor sign alone does not establish an independent laboratory CW/CCW mapping.",
+  "geometry": "Nominal only; no thermal expansion.",
+  "approval": "User instructed full remote execution without stopping for approval after pilots; technical clarification supplied during preflight.",
+  "limitations": "No solubility/release, composition evolution, thermal expansion, pressure-viscosity law or calibrated pressurized parasitic drag; condition stability does not prove steady friction or composition.",
+  "density": {
+    "model": "LINEAR_TEMPERATURE",
+    "intercept_kg_m3": 954.9,
+    "slope_kg_m3_K": -0.7284,
+    "temperature_unit": "degC",
+    "basis": "User-selected pure-oil law applied to fixed-chart30 surrogate; not measured mixture density."
+  },
+  "sommerfeld_reference": "Original S and measured rows retain rho=950 at TC2; S_density_reference_TC2 uses rho(TC2)*nu(TC2) with identical measured load, RPM and nominal geometry for CFD and experiment."
+}

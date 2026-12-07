@@ -107,7 +107,12 @@ def dew_pressure(temperature_k):
 
 def admissibility_roundoff(config):
     """Native CoupledCavitation::admissibility_roundoff for the frozen inner tolerance."""
-    return max(1e-9, min(float(config.get("coupled_nonlinear_tolerance", "1e-10")), 1e-8))
+    return max(1e-9, min(float(config.get("coupled_nonlinear_tolerance", "1e-10")), 1e-7))
+
+
+def balance_tolerance(config):
+    """Native global oil/species balance gate: min(coupling_tolerance, max(1e-8, inner tolerance))."""
+    return min(float(config["coupling_tolerance"]), max(1e-8, float(config.get("coupled_nonlinear_tolerance", "1e-10"))))
 
 
 def pressure_scale(config):
@@ -378,6 +383,25 @@ def integrate_pressure(config, fields):
 
 
 RELAXED_COUPLING_LIMIT = 1e-4
+INNER_TOLERANCE_RANGE = (1e-8, 1e-7)
+
+
+def validate_inner_tolerance(value):
+    """Return an explicit inner coupled_nonlinear_tolerance in [1e-8, 1e-7]."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not INNER_TOLERANCE_RANGE[0] <= value <= INNER_TOLERANCE_RANGE[1]:
+        raise ValueError("inner_coupled_nonlinear_tolerance must lie in [1e-8, 1e-7]")
+    return float(value)
+
+
+def validate_petsc_options(options):
+    """Return extra PETSc options restricted to the coupled_ SNES/KSP/FD-coloring prefix."""
+    if not isinstance(options, list) or not all(isinstance(item, str) and item for item in options):
+        raise ValueError("extra_petsc_options must be a list of strings")
+    allowed = ("-coupled_snes_linesearch_", "-coupled_mat_fd_coloring_", "-coupled_ksp_")
+    flags = [item for item in options if item.startswith("-")]
+    if not flags or not all(item.startswith(allowed) for item in flags) or not options[0].startswith("-"):
+        raise ValueError("extra_petsc_options may only set coupled line-search, FD-coloring or KSP options")
+    return list(options)
 
 
 def validate_relaxed_coupling(value):
@@ -407,6 +431,8 @@ class Campaign(driver.Campaign):
                 raise ValueError("relaxed_coupling_tolerance conflicts with tightened solver tolerances")
             for case in self.cases.values():
                 case["solver_tolerances"] = {**case["solver_tolerances"], "coupling_tolerance": relaxed}
+        self.inner_tolerance = validate_inner_tolerance(self.setup.get("inner_coupled_nonlinear_tolerance", 1e-8))
+        self.extra_petsc_options = validate_petsc_options(self.setup["extra_petsc_options"])             if "extra_petsc_options" in self.setup else []
         self.branch = self.setup["gas_branch"]
         if self.branch not in BRANCHES:
             raise ValueError("unknown matched gas branch")
@@ -427,7 +453,7 @@ class Campaign(driver.Campaign):
     def command(self):
         command = super().command()
         return command + ["-coupled_sub_pc_type", "lu", "-coupled_snes_monitor",
-                          "-coupled_ksp_converged_reason"]
+                          "-coupled_ksp_converged_reason"] + self.extra_petsc_options
 
     def config_for(self, case, eps, psi, h_bush, h_shaft, output_dir, initial_state_file=None):
         if initial_state_file is not None:
@@ -436,7 +462,7 @@ class Campaign(driver.Campaign):
         values.update(cavitation_model="COUPLED", cavitated_film_model="HOMOGENEOUS",
             steady_pressure_inner_only="false",
             coupled_fbns_initialization="true",
-            coupled_nonlinear_tolerance=1e-8,
+            coupled_nonlinear_tolerance=self.inner_tolerance,
             coupling_relaxation=.3,
             steady_position_fd_step=.0001,
             groove_mixing_model="PINNED",
@@ -481,7 +507,7 @@ class Campaign(driver.Campaign):
             relative = abs(residual)/max(scale, 1e-30)
             if scale < 0 or not math.isclose(relative, summary[f"{component}_balance_rel"], rel_tol=1e-8, abs_tol=1e-14):
                 raise ValueError(f"inconsistent {component} balance scale")
-            if relative >= min(tolerance, 1e-8):
+            if relative >= balance_tolerance(config):
                 raise ValueError(f"{component} dt-independent balance exceeds acceptance")
         energy = abs(summary["energy_residual_W"])/max(summary["energy_scale_W"], 1.)
         if summary["energy_scale_W"] < 0 or energy >= tolerance:
@@ -668,6 +694,10 @@ def run_case(args):
         setup["solver_tolerances"] = dict(steady_force_tolerance=2e-5, coupling_tolerance=1e-8, fbns_tol=1e-12)
         setup["cooling_relative_tolerance"] = 1e-5
         setup["cooling_temperature_tolerance_K"] = 1e-4
+    if getattr(args, "inner_tolerance", None) is not None:
+        setup["inner_coupled_nonlinear_tolerance"] = validate_inner_tolerance(args.inner_tolerance)
+    if getattr(args, "petsc_option", None):
+        setup["extra_petsc_options"] = validate_petsc_options(list(args.petsc_option))
     if getattr(args, "coupling_tolerance", None) is not None:
         if args.tight:
             raise ValueError("--coupling-tolerance cannot be combined with --tight")
@@ -720,6 +750,10 @@ def main():
     parser.add_argument("--ranks", type=int, choices=(1, 2, 4), default=4)
     parser.add_argument("--layers", type=int, choices=(16, 32), default=16)
     parser.add_argument("--tight", action="store_true")
+    parser.add_argument("--inner-tolerance", type=float,
+                        help="explicit inner coupled_nonlinear_tolerance in [1e-8, 1e-7]; recorded in setup.json")
+    parser.add_argument("--petsc-option", action="append",
+                        help="extra coupled_ line-search/FD-coloring/KSP PETSc token (repeat per token); recorded in setup.json")
     parser.add_argument("--coupling-tolerance", type=float,
                         help="explicitly relax the outer coupling tolerance to a value in (1e-6, 1e-4]; recorded in setup.json")
     parser.add_argument("--timeout", type=int, default=0,

@@ -20,7 +20,8 @@ int main(int argc, char** argv) {
             const double p_scale=1271696.4872299968, pv=0, tight=1e-10, loose=1e-8;
             require(CoupledCavitation::admissibility_roundoff(loose)==1e-8 &&
                     CoupledCavitation::admissibility_roundoff(tight)==1e-9 &&
-                    CoupledCavitation::admissibility_roundoff(1e-6)==1e-8,
+                    CoupledCavitation::admissibility_roundoff(1e-7)==1e-7 &&
+                    CoupledCavitation::admissibility_roundoff(1e-6)==1e-7,
                     "Admissibility round-off follows the clamped coupled tolerance");
             for (const double undershoot : {7.02144e-3, 4.02334e-3})
                 require(CoupledCavitation::pressure_admissible(pv-undershoot,pv,p_scale,loose),

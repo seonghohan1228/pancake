@@ -29,6 +29,9 @@ def accepted(root, key, branch, phase="production"):
         expected_setup["cooling_relative_tolerance"] = 1e-5
         expected_setup["cooling_temperature_tolerance_K"] = 1e-4
     saved_setup = json.loads((destination / "setup.json").read_text())
+    for key in ("inner_coupled_nonlinear_tolerance", "extra_petsc_options"):
+        if not tight and key in saved_setup:
+            expected_setup[key] = saved_setup[key]
     if not tight and "relaxed_coupling_tolerance" in saved_setup:
         expected_setup["relaxed_coupling_tolerance"] = worker.validate_relaxed_coupling(
             saved_setup["relaxed_coupling_tolerance"])

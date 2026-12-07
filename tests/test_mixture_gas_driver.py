@@ -389,6 +389,22 @@ class MatchedGasInputsTest(unittest.TestCase):
                 relaxed.config_for(relaxed.cases["M16"], eps, psi, hb, hs, run / "relaxed"))
             self.assertEqual(float(relaxed_config["coupling_tolerance"]), 1e-4)
             self.assertEqual(float(relaxed_config["fbns_tol"]), float(config["fbns_tol"]))
+            # Inner tolerance and extra solver options are explicit, bounded and recorded.
+            for key, bad in (("inner_coupled_nonlinear_tolerance", 1e-6), ("inner_coupled_nonlinear_tolerance", 1e-9),
+                             ("extra_petsc_options", ["-coupled_snes_atol", "1"]), ("extra_petsc_options", ["l2"])):
+                relaxed_path.write_text(json.dumps({**relaxed_setup, key: bad}))
+                with self.assertRaisesRegex(ValueError, key):
+                    worker["Campaign"](options)
+            variant = {**relaxed_setup, "relaxed_coupling_tolerance": 1e-4, "inner_coupled_nonlinear_tolerance": 1e-7,
+                       "extra_petsc_options": ["-coupled_snes_linesearch_type", "l2", "-coupled_mat_fd_coloring_umin", "1e-10"]}
+            relaxed_path.write_text(json.dumps(variant))
+            relaxed = worker["Campaign"](options)
+            variant_config = worker["parse_config"](
+                relaxed.config_for(relaxed.cases["M16"], eps, psi, hb, hs, run / "variant"))
+            self.assertEqual(float(variant_config["coupled_nonlinear_tolerance"]), 1e-7)
+            self.assertEqual(relaxed.command()[-4:], variant["extra_petsc_options"])
+            self.assertEqual(worker["balance_tolerance"](variant_config), 1e-7)
+            self.assertEqual(worker["balance_tolerance"](relaxed_config), 1e-8)
             options.materials = str(inputs / "M16_gas_off_setup.json")
             (run / "run.log").write_text("synthetic shared-cache fixture")
             record = dict(returncode=0, source_sha256=campaign.source_hash, executable_sha256=None,

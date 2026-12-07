@@ -1,0 +1,215 @@
+{
+  "force_balance": {
+    "unknowns": [
+      "eccentricity_ratio",
+      "attitude_angle_deg"
+    ],
+    "target": "total fluid-on-bearing force equals minus the specified applied load vector",
+    "load_direction_deg": 90,
+    "load_frame": "User confirmed actuator below pushes bearing upward (+y, 90 degrees). Groove remains at the top (+y, 90 degrees). Fluid-on-bearing equilibrium target is downward (-y). Positive theta follows journal rotation.",
+    "relative_vector_error_limit": 0.002,
+    "note": "Do not treat input eccentricity as measured or infer it from matched S. load_angle_deg alone does not control force direction in the current solver.",
+    "applied_load_unit_vector": [
+      0,
+      1
+    ],
+    "target_fluid_force_unit_vector": [
+      0,
+      -1
+    ],
+    "initial_positions": {
+      "M01": [
+        0.8956350334650091,
+        300.0
+      ],
+      "M02": [
+        0.9331626696390837,
+        300.0
+      ],
+      "M03": [
+        0.8819592846820558,
+        300.0
+      ],
+      "M04": [
+        0.871550144592326,
+        300.0
+      ],
+      "M05": [
+        0.8594248024419167,
+        300.0
+      ],
+      "M06": [
+        0.8614304820428147,
+        300.0
+      ],
+      "M07": [
+        0.769745954227988,
+        320.0
+      ],
+      "M08": [
+        0.8180348093064896,
+        300.0
+      ],
+      "M09": [
+        0.8516080609254244,
+        300.0
+      ],
+      "M10": [
+        0.7439873814649715,
+        320.0
+      ],
+      "M11": [
+        0.7807425563163348,
+        320.0
+      ],
+      "M12": [
+        0.5190823740345991,
+        320.0
+      ],
+      "M13": [
+        0.680553006732825,
+        320.0
+      ],
+      "M14": [
+        0.7476693346290955,
+        320.0
+      ],
+      "M15": [
+        0.4944302222242763,
+        320.0
+      ],
+      "M16": [
+        0.446108704572755,
+        320.0
+      ],
+      "M17": [
+        0.46953494501769333,
+        320.0
+      ]
+    },
+    "initial_position_note": "Seeds put the bearing centre above the stationary journal centre: B=-e(cos psi,sin psi). The old seeds were rotated 180 degrees only as initial guesses; the unchanged top groove prevents treating old solutions as a symmetry-equivalent campaign.",
+    "restart_policy": "Saved configurations must contain the confirmed +y applied load and matching input hashes; old downward-load results and checkpoints are excluded.",
+    "algorithm": "Native position updates within the steady pressure/cavitation/energy loop; no physical motion integration or external position probes."
+  },
+  "material_settings": {
+    "reservoir_pressure_Pa": 1317006.2671148907,
+    "cavitation_pressure_Pa": 0.0,
+    "pressure_reference": "Each measured bar-absolute mean times100000 at both ends and groove. Explicit zero-Pa-absolute oil-vapor-limit surrogate with refrigerant release suppressed. This is not measured mixture bubble pressure or R410A partial pressure.",
+    "oil_cp_J_kg_K": 2010.0,
+    "oil_conductivity_W_m_K": 0.13,
+    "oil_thermal_analogue": "Reuse BVC32-PVE cp/k and304 stainless analogs; pure-oil density-slope buoyancy analog separately declared under constant bulk rho950. None is a measured mixture thermal property.",
+    "oil_source": "https://www.bitzer.de/shared_media/html/est-500/en-GB/271261579271263371.html",
+    "bush_conductivity_W_m_K": 15.0,
+    "bush_material_analogue": "304 stainless, published conductivity at20C treatedconstant",
+    "bush_source": "https://www.outokumpu.com/en/products/product-ranges/-/media/files/products/core/outokumpu-core-range-datasheet.pdf",
+    "shaft_end_area_ratio": 0.5375,
+    "shaft_exposed_end_count": 2,
+    "shaft_exposed_end_radius_m": 0.0215,
+    "shaft_exposed_end_area_m2": 0.0029044024082437634,
+    "shaft_temperature_model": "Existing globally isothermal shaft, finite convective heat sink at two end faces; no resolved axial conduction",
+    "shaft_end_cooling_model": "rotating_disk",
+    "shaft_end_nusselt_coefficient": 0.62,
+    "shaft_end_re_exponent": 0.5,
+    "shaft_end_pr_exponent": 0.3333333333333333,
+    "authority": "User allowed normal or most similar thermophysical properties and specified both circular shaft ends exposed to TC0.",
+    "shaft_end_correlation": "Nu_R=0.62*Re_R^0.5*Pr^(1/3); h=Nu_R*k_oil/R; Re_R=abs(omega)*R^2/nu",
+    "shaft_end_correlation_source": "https://doi.org/10.1016/0017-9310(72)90181-0",
+    "shaft_end_correlation_assumptions": "Laminar unconfined rotating disks, high Pr, properties at mean shaft/oil temperature. Rotation-dominated cooling; housing coefficient is separate.",
+    "oil_density_kg_m3": 950.0,
+    "oil_thermal_expansion_1_K": 0.0007667368421052632
+  },
+  "acceptance": {
+    "pressure_and_temperature_coupling": "Converged inner FBNS pressure/complementarity residuals below 1e-6 and normalized temperature change below 1e-6. Pressure field change is reported only. Restored best or iteration cap is a failure; force, profile, global mass/energy and exterior convection gates remain mandatory.",
+    "force_balance": "Native final CONVERGED marker plus independently checked total-fluid-force vector residual below0.002; final position from VTK xB.",
+    "fields": "Finite pressure, temperature, torque and exact cross-film extrema; positive gap/viscosity/density; admissible filling; common-ambient lower temperature bound and viscosity-table domain. Global mass and energy diagnostics are mandatory.",
+    "friction_prerequisite": "F0/F1 wall shear correction implemented and independently regression-tested; quantitative comparison still requires converged load/thermal solution.",
+    "external_convection": "Each native integrated load/thermal solve closes both h coefficients externally to relative1e-3 and wall-temperature change0.01K; next coefficient evaluation seeds from final native position and validated checkpoint.",
+    "fbns": "User-selected inner pressure/FBNS tolerance is 1e-6. Reaching this threshold does not terminate the campaign before native force, thermal and exterior cooling closure.",
+    "global_energy_relative_residual_max": 1e-06,
+    "liquid_mass_rate_relative_residual_max": 1e-08,
+    "cross_film_raw_collocation_residual_max": 1e-06,
+    "temperature_floor_K": "case TC0 minus 0.001 K numerical allowance, tested on mean/walls/exact profile extrema",
+    "property_domain": "exact cross-film extrema must stay within supplied viscosity temperature table"
+  },
+  "comparison_sensor_locations": {
+    "TC1": {
+      "radius_m": 0.026,
+      "z_m": 0.02,
+      "theta_deg": 240
+    },
+    "TC2": {
+      "radius_m": 0.026,
+      "z_m": 0.02,
+      "theta_deg": 270
+    },
+    "TC3": {
+      "radius_m": 0.026,
+      "z_m": 0.02,
+      "theta_deg": 300
+    },
+    "authority": "User-confirmed 2026-09-28; comparison only, not thermal boundary conditions"
+  },
+  "specified_boundaries": {
+    "groove": {
+      "type": "GROOVE",
+      "width_m": 0.005,
+      "width_interpretation": "Circumferential arc at the nominal bore, treated as a full-length axial groove.",
+      "width_deg": 13.298312524795712,
+      "theta_deg": 90,
+      "axial_length_m": 0.04,
+      "native_inlet_size_deg": 13.298312524795712,
+      "pressure": "Measured chamber absolute pressure for this case",
+      "temperature": "Each case TC0, same as the axial-end reservoir.",
+      "thermal_closure": "FLUX_BALANCED reservoir at TC0 supplies incoming oil and drains at the solved local groove temperature; groove film temperature is not pinned.",
+      "resolved_theta_columns": 26,
+      "resolved_arc_width_m": 0.00488783820344142
+    },
+    "housing": {
+      "outer_radius_m": 0.0425
+    },
+    "provenance": "Pressure sensor inside chamber; groove and both ends share chamber pressure. Exposed surfaces in liquid at roughly TC0. Fluid is undersaturated, with measured roughly30% before run; concentration basis remains unverified."
+  },
+  "status": "conditional_fixed_chart30_surrogate",
+  "case_ids": [
+    "M01",
+    "M02",
+    "M03",
+    "M04",
+    "M05",
+    "M06",
+    "M07",
+    "M08",
+    "M09",
+    "M10",
+    "M11",
+    "M12",
+    "M13",
+    "M14",
+    "M15",
+    "M16",
+    "M17"
+  ],
+  "additional_cases": [],
+  "solver_tolerances": {
+    "fbns_tol": 1e-10
+  },
+  "scenario_decisions": {
+    "status": "conditional_surrogate_authorized_for_execution",
+    "user_confirmation": "Pressure sensor inside chamber; groove and both ends share chamber pressure. Exposed surfaces in liquid at roughly TC0. Fluid is undersaturated, with measured roughly30% before run; concentration basis remains unverified.",
+    "concentration": "Fixed chart30% viscosity curve, no tracked dissolved/free species or release; never reinterpret as measured mass fraction.",
+    "pressure": "Each measured bar-absolute mean times100000 at both ends and groove.",
+    "cavity": "Explicit zero-Pa-absolute oil-vapor-limit surrogate with refrigerant release suppressed. This is not measured mixture bubble pressure or R410A partial pressure.",
+    "thermal_analogs": {
+      "cp_J_kg_K": 2010.0,
+      "conductivity_W_m_K": 0.13,
+      "beta_1_K": 0.0007667368421052632,
+      "steel_conductivity_W_m_K": 15.0
+    },
+    "thermal_analog_basis": "Reuse BVC32-PVE cp/k and304 stainless analogs; pure-oil density-slope buoyancy analog separately declared under constant bulk rho950. None is a measured mixture thermal property.",
+    "temperature": "TC0 supplies feed and liquid bath; film, shaft and housing temperatures solved. TC2 only referenceS and sensor comparison.",
+    "rotation": "All selected motorRPM signs negative, same as pure-oil baseline; inherit its positive-theta-following-rotation frame and sensor coordinates. Motor sign alone does not establish an independent laboratory CW/CCW mapping.",
+    "geometry": "Nominal only; no thermal expansion.",
+    "approval": "User instructed full remote execution without stopping for approval after pilots; technical clarification supplied during preflight.",
+    "limitations": "No solubility/release, composition evolution, thermal expansion, pressure-viscosity law or calibrated pressurized parasitic drag; condition stability does not prove steady friction or composition."
+  }
+}
