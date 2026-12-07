@@ -978,3 +978,7 @@ The 02f gas worker has no wall-clock deadline by default; `--timeout SECONDS`
 opts into a bounded native solve. The former inherited two-hour limit stopped
 progressing full-grid pilots. Their evidence is retained, and the retry keeps
 all iteration, load, physical and conservation acceptance gates unchanged.
+
+## LGE thermal sensitivity preparation
+
+The [prepared campaign](cases/02d_fw68d_steady_six/SENSITIVITY_CAMPAIGN.md) separates incoming oil, groove supply and housing/shaft bath temperatures. Eight optional production equilibria have full-precision input differences and workstation commands. Baseline defaults and existing results are preserved.

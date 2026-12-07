@@ -370,3 +370,6 @@ documented in [RECALIBRATION_2026-10.md](RECALIBRATION_2026-10.md). Use
 `--experiment experiment_recalibrated_20261023.json` to run the cases with the
 recalibrated loads; `experiment.json` keeps the original inputs.
 
+## Independent thermal boundary scenarios
+
+See [the sensitivity campaign](SENSITIVITY_CAMPAIGN.md) for the explicit five-temperature setup interface, eight-run proposal, archived baseline match, commands and acceptance. With no scenario selected, historical baseline behavior is preserved. Older torque-error prose above uses superseded experimental subtraction; the campaign uses `new_exp_torque_nm`.
