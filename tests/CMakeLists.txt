@@ -162,5 +162,9 @@ file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/cli_check_bad.txt "c = -1\n")
 add_test(NAME test_cli_check_rejects
     COMMAND $<TARGET_FILE:pancake> --check -c ${CMAKE_CURRENT_BINARY_DIR}/cli_check_bad.txt)
 set_tests_properties(test_cli_check_rejects PROPERTIES WILL_FAIL TRUE)
+add_test(NAME test_cli_paths
+    COMMAND ${CMAKE_COMMAND} -DSOLVER=$<TARGET_FILE:pancake> -DSOURCE_DIR=${CMAKE_SOURCE_DIR}
+        -DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/cli_paths
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/test_cli_paths.cmake)
 add_test(NAME test_cli_print_config COMMAND $<TARGET_FILE:pancake> --print-config)
 set_tests_properties(test_cli_print_config PROPERTIES PASS_REGULAR_EXPRESSION "n_theta_global = ")

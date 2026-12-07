@@ -270,6 +270,9 @@ void write_motion(const CaseModel& m, const SimulationConfig& base, bool new_cas
     cfg.load_table_format = m.load_table.format == LoadFormat::MagnitudeDirection
                                 ? LoadTableFormat::POLAR
                                 : LoadTableFormat::CARTESIAN;
+    cfg.load_table_applies_to = m.load_table.applies_to == LoadTableBody::Shaft
+                                    ? LoadTableAppliesTo::SHAFT
+                                    : LoadTableAppliesTo::BEARING;
     cfg.load_frequency = m.load_table.frequency_hz;
     cfg.load_phase_offset_deg = m.load_table.phase_offset_deg;
     cfg.load_table_scale = m.load_table.scale;
@@ -556,6 +559,9 @@ CaseRead from_config(const SimulationConfig& cfg, const GuiMeta& meta, const Flu
         m.load_table.format = cfg.load_table_format == LoadTableFormat::POLAR
                                   ? LoadFormat::MagnitudeDirection
                                   : LoadFormat::Components;
+        m.load_table.applies_to = cfg.load_table_applies_to == LoadTableAppliesTo::SHAFT
+                                      ? LoadTableBody::Shaft
+                                      : LoadTableBody::Bearing;
         m.load_table.frequency_hz = cfg.load_frequency;
         m.load_table.phase_offset_deg = cfg.load_phase_offset_deg;
         m.load_table.scale = cfg.load_table_scale;

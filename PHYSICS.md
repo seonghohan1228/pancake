@@ -1082,7 +1082,12 @@ constant; a direction that changes in any other way is a table.
 abscissa and two ordinates: magnitude and direction in degrees
 (`load_table_format = POLAR`) or the $x$ and $y$ parts (`CARTESIAN`). Rows are
 multiplied by `load_table_scale` and rotated by `load_table_angle_offset_deg`,
-then stored as Cartesian parts. Interpolating the Cartesian parts keeps a
+then stored as Cartesian parts. $\mathbf{W}$ is the load on the moving bearing
+(the body the equation of motion integrates). `load_table_applies_to = BEARING`
+(default) applies the rows as written; `SHAFT` means the rows are the load on the
+shaft, so the bearing carries $\mathbf{W} = -\mathbf{W}_\text{row}$. An
+orbiting-scroll bearing load (force on the OS) is a BEARING table; a crank-pin
+load from a shaft-side force balance is a SHAFT table. Interpolating the Cartesian parts keeps a
 direction that crosses $360^\circ$ continuous; interpolating the raw angle
 would swing through $180^\circ$. With `load_table_abscissa = PHASE_DEG` the
 table is periodic. The phase is

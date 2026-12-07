@@ -168,6 +168,32 @@ static void test_load_table_interpolation_and_wrap() {
     std::filesystem::remove(unsorted);
 }
 
+// load_table_applies_to = SHAFT: the rows are the load on the shaft, so the
+// solver, which moves the bearing, applies the opposite vector.
+static void test_load_table_applies_to_shaft() {
+    SimulationConfig cfg;
+    cfg.motion_model = MotionModel::MOVING_BEARING;
+    cfg.load_model = LoadModel::TABLE;
+    cfg.load_table_abscissa = LoadTableAbscissa::PHASE_DEG;
+    cfg.load_table_format = LoadTableFormat::POLAR;
+    cfg.load_frequency = 10.0;
+    const auto path = write_rank_file("load_shaft", "0,100,270\n180,100,270\n");
+    std::string error;
+    cfg.load_table = JournalMotion::read_load_table(path, cfg, error);
+    check(error.empty(), "table must parse");
+    const auto on_bearing = JournalMotion::external_load(cfg, 0.0);
+    check(near(on_bearing.y, -100.0, 1e-9) && near(on_bearing.x, 0.0, 1e-9),
+          "BEARING (default): a 270 deg row pushes the bearing down");
+
+    cfg.load_table_applies_to = LoadTableAppliesTo::SHAFT;
+    cfg.load_table = JournalMotion::read_load_table(path, cfg, error);
+    check(error.empty(), "table must parse");
+    const auto reversed = JournalMotion::external_load(cfg, 0.0);
+    check(near(reversed.y, 100.0, 1e-9) && near(reversed.x, 0.0, 1e-9),
+          "SHAFT: a 270 deg shaft load is applied to the bearing as +y");
+    std::filesystem::remove(path);
+}
+
 static void test_load_direction_across_360() {
     SimulationConfig cfg;
     cfg.motion_model = MotionModel::MOVING_BEARING;
@@ -367,6 +393,7 @@ int main(int argc, char** argv) {
     test_config_aliases();
     test_motion_integrators_constant_load();
     test_load_table_interpolation_and_wrap();
+    test_load_table_applies_to_shaft();
     test_load_direction_across_360();
     test_time_table_and_constant_equivalence();
     test_rotating_load_direction();

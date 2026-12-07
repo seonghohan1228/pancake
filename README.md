@@ -273,7 +273,15 @@ Check or expand a config without running (no MPI, no output folder):
 ./pancake.exe -c config.txt --check         # prints "warning: ..." / "error: ..."; exit 1 on errors
 ./pancake.exe -c config.txt --print-config  # every key with its value, defaults filled in
 ./pancake.exe --print-config                # the default config
+./pancake.exe --version                     # pancake 1.0.0 (source <hash>, git <commit>, built <date>)
+./pancake.exe --help                        # usage and exit codes
 ```
+
+Case values are checked strictly: an option key with an unknown value
+(`motion_model = STEADY_EQUILIBRUM`) or a number with trailing text (`R = 20mm`)
+is an error naming the key. Values are SI without units. Exit codes: 0 finished,
+1 invalid case, 3 results folder cannot be created, 4 stopped unconverged. Case
+paths may hold any character (arguments are read as UTF-8 on Windows).
 
 The Python GUI (`python_gui/`) uses these two flags instead of its own config
 parser, so both GUIs validate a case with the solver's own rules.

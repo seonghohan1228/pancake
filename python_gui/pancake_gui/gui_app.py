@@ -43,8 +43,8 @@ import dearpygui.dearpygui as dpg
 
 from . import theme, ui_widgets as ui, win_util
 from .angle_reference import AngleZero, angle_zero_name
-from .case_model import (AnalysisType, CaseModel, LoadFormat, case_meta, from_config, new_case_template,
-                         read_gui_meta, to_config)
+from .case_model import (AnalysisType, CaseModel, LoadFormat, LoadTableBody, case_meta, from_config,
+                         new_case_template, read_gui_meta, to_config)
 from .case_status import Light, Node, NodeStatus, StatusInputs, compute_status, node_name
 from .case_status import ready_to_run as status_ready_to_run
 from .config_text_patch import new_config_text, patch_config_text
@@ -134,6 +134,7 @@ class RunRecord:
     results_ready: bool = False           # key results parsed from the last step
     results_error: str = ""
     results: KeyResults = field(default_factory=KeyResults)
+    solver_version: str = ""              # first log line of the run ("pancake 1.0.0 (...)")
 
 
 @dataclass
@@ -446,6 +447,10 @@ class GuiApp:
         self.startup_case: Path | None = None
         self.startup_screenshots: Path | None = None
         self.startup_run = False              # --run: run the opened case, write key results
+        # --run result for the process exit code: 0 finished and converged, 1 failed or not
+        # runnable, 4 not converged (as pancake.exe); the message names the cause.
+        self.scripted_exit_code = 0
+        self.scripted_message = ""
         self.startup_fluids: Path | None = None  # --fluids: fluid directory for this session only
         self.startup_solver: Path | None = None  # --solver: pancake executable for this session
         self.pending_capture: CaptureRequest | None = None
@@ -965,7 +970,7 @@ class GuiApp:
     def mean_load_direction(self) -> tuple[bool, float]:
         """(known, direction in deg) of the mean load on the shaft from the load table.
 
-        The table is the load on the moving bearing; the shaft carries the opposite.
+        A table of bearing loads (as the solver reads it) puts the opposite load on the shaft.
         Used by the live views for the shaft position estimate.
         """
         sum_x = sum_y = 0.0
@@ -980,7 +985,8 @@ class GuiApp:
         sum_y *= self.case.load_table.scale
         if math.hypot(sum_x, sum_y) <= 0.0:
             return False, self.case.load_direction_deg
-        return True, math.degrees(math.atan2(sum_y, sum_x)) + 180.0
+        to_shaft = 0.0 if self.case.load_table.applies_to == LoadTableBody.Shaft else 180.0
+        return True, math.degrees(math.atan2(sum_y, sum_x)) + to_shaft
 
     # =======================================================================
     # Run control: HOOK into run_control.py (GuiApp members of run_control.cpp)

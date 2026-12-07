@@ -24,7 +24,7 @@ Tools > Settings.
 | `oil`, `refrigerant` | | Names |
 | `source` | | Where the data comes from (citation, supplier chart, "synthetic") |
 | `note` | | Shown with the pair, e.g. "example only, not for design" |
-| `solver_species` | | Gas model the solver uses for released gas: `R410A` (real-fluid equation of state), `PROPANE` or `AIR` (ideal gas) |
+| `gas_model` | | Gas model the solver uses for released gas: `R410A` (real-fluid equation of state), `PROPANE` or `AIR` (ideal gas). The earlier name `solver_species` is still read. |
 | `density_intercept_kg_m3` | kg/m^3 | Liquid density at 0 degC |
 | `density_slope_kg_m3_K` | kg/(m^3 K) | Density change per kelvin (negative) |
 | `oil_vapour_pressure_Pa` | Pa | Pressure at which the oil itself cavitates (vapour cavitation) |

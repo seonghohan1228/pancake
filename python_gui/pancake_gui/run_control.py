@@ -31,9 +31,9 @@ from pathlib import Path
 
 import dearpygui.dearpygui as dpg
 
-from . import theme
-from .case_model import (AnalysisType, CaseModel, LoadFormat, ShaftPosition, effective_content, to_config,
-                         unsupported_reason)
+from . import __version__, theme
+from .case_model import (AnalysisType, CaseModel, LoadFormat, LoadTableBody, ShaftPosition, effective_content,
+                         to_config, unsupported_reason)
 from .estimates import estimate_run_time, format_run_time
 from .gui_app import RunJob, RunRecord
 from .key_results import KeyResults, compute_key_results
@@ -160,6 +160,9 @@ class RunControl:
         if self.app.scripted_run_state == 1:
             if not self.app.ready_to_run():
                 self.app.log.append(LogLine("--run: the case is not ready to run.", _LOG_ERROR))
+                self.app.scripted_exit_code = 1
+                self.app.scripted_message = ("--run: the case is not ready to run "
+                                             "(a red Workflow step; open it in the GUI).")
                 self.app.scripted_run_state = 3
                 self.app.wants_exit = is_empty_path(self.app.startup_screenshots)
                 return
@@ -168,8 +171,27 @@ class RunControl:
             return
         if self.app.runner.running() or self.app.queue or self.app.active_job is not None or self.app.result_tasks:
             return
+        if not self.app.records:
+            self.app.scripted_exit_code = 1
+            self.app.scripted_message = "--run: no run was started."
         for record in self.app.records:
-            self.write_key_results_json(record, Path(record.job.output_dir) / "gui_key_results.json")
+            # A failed run may stop before it creates its folder; the JSON still records why.
+            Path(record.job.output_dir).mkdir(parents=True, exist_ok=True)
+            json_file = Path(record.job.output_dir) / "gui_key_results.json"
+            written = self.write_key_results_json(record, json_file)
+            code, why = 0, ""
+            if record.outcome != SolverState.Finished:
+                code = record.exit_code if record.exit_code != 0 else 1
+                why = f"the solver stopped (exit {record.exit_code}); see the solver log"
+            elif not record.converged:
+                code, why = 4, "the run did not converge"
+            elif not record.results_ready:
+                code, why = 1, "no results could be read: " + record.results_error
+            elif not written:
+                code, why = 1, f"cannot write {json_file}"
+            if code != 0 and self.app.scripted_exit_code == 0:
+                self.app.scripted_exit_code = code
+                self.app.scripted_message = f"--run: {why}."
         self.app.scripted_run_state = 3
         if not is_empty_path(self.app.startup_screenshots):
             self.app.screenshot_dir = Path(self.app.startup_screenshots)
@@ -192,6 +214,10 @@ class RunControl:
                 f'  "converged": {"true" if record.converged else "false"},\n'
                 f'  "results_ready": {"true" if record.results_ready else "false"},\n'
                 f'  "duration_s": {_format_number(record.duration_s)},\n'
+                f'  "solver_exit_code": {record.exit_code},\n'
+                f'  "solver_version": "{record.solver_version}",\n'
+                f'  "gui_version": "pancake Python GUI {__version__}",\n'
+                f'  "fluid_in_table_range": {"true" if self.app.estimates.fluid_in_range else "false"},\n'
                 + number("h_min_m", r.h_min)
                 + number("eccentricity_ratio", r.eccentricity_ratio)
                 + number("attitude_deg", r.attitude_deg)
@@ -305,8 +331,8 @@ class RunControl:
         if not is_empty_path(case.load_table.file):
             if not self.app.load_table_ok or not self.app.load_rows:
                 return False, None, None, "the load table cannot be read"
-            # Mean load vector of the table. The table holds the load on the moving
-            # bearing (as the solver reads it); the shaft load is the opposite.
+            # Mean load vector of the table. A table of bearing loads (as the solver
+            # reads it) puts the opposite load on the shaft.
             sx = sy = 0.0
             for row in self.app.load_rows:
                 if case.load_table.format == LoadFormat.MagnitudeDirection:
@@ -318,7 +344,9 @@ class RunControl:
             sx *= case.load_table.scale / len(self.app.load_rows)
             sy *= case.load_table.scale / len(self.app.load_rows)
             step1.load = math.hypot(sx, sy)
-            step1.load_direction_deg = math.fmod(math.degrees(math.atan2(-sy, -sx)) + 360.0, 360.0)
+            to_shaft = 1.0 if case.load_table.applies_to == LoadTableBody.Shaft else -1.0
+            step1.load_direction_deg = math.fmod(
+                math.degrees(math.atan2(to_shaft * sy, to_shaft * sx)) + 360.0, 360.0)
         if not step1.load > 0.0:
             return False, None, None, "the mean load is zero"
         unsupported = unsupported_reason(step1, self.app.pair())
@@ -529,6 +557,10 @@ class RunControl:
         record.duration_s = self.app.progress.elapsed_s
         record.started_at = self.app.active_started_at
         record.command = self.command_line_for(record.job.config_file, record.job.cores)
+        for line in reversed(self.app.log):
+            if line.text.startswith("pancake ") and "(source " in line.text:
+                record.solver_version = line.text
+                break
         record.converged = outcome == SolverState.Finished and (not self.app.diagnostics
                                                                 or self.app.diagnostics[-1].converged)
         self.app.records.append(record)

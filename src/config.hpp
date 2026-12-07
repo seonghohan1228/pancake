@@ -54,6 +54,9 @@ enum class LoadModel { CONSTANT, ROTATING, TABLE };
 enum class LoadTableAbscissa { PHASE_DEG, TIME_S };
 // Load table ordinates: POLAR (magnitude [N], direction [deg]) or CARTESIAN (x, y [N]).
 enum class LoadTableFormat { POLAR, CARTESIAN };
+// Which body a load table describes. The solver moves the bearing, so BEARING
+// rows are applied as written and SHAFT rows (load on the shaft) are reversed.
+enum class LoadTableAppliesTo { BEARING, SHAFT };
 // Coupling of the bearing equation of motion to the film force in TRANSIENT:
 //   EXPLICIT - the force of the previous step drives the motion (historical).
 //   IMPLICIT - position and film are iterated to agreement within each step
@@ -369,6 +372,51 @@ inline std::string normalise_config_token(std::string text) {
     return text;
 }
 
+/// Error for a value that is not one of a key's options. load_from_stream()
+/// prefixes the key name and records it as a parse error.
+inline std::invalid_argument unknown_option_error(const std::string& value, const char* options) {
+    return std::invalid_argument("unknown value '" + value + "'; allowed: " + options + ".");
+}
+
+/// Parses a whole config value as a number. Text after the number, such as a
+/// unit ("20mm") or a comma decimal ("0,025"), is an error: values are SI.
+inline double parse_config_double(const std::string& text) {
+    std::size_t used = 0;
+    double value = 0.0;
+    try {
+        value = std::stod(text, &used);
+    } catch (const std::exception&) {
+        used = 0;
+    }
+    if (used == 0 || text.find_first_not_of(" \t\r\n", used) != std::string::npos) {
+        throw std::invalid_argument("'" + text +
+            "' is not a number. Write SI values without units, with '.' as the decimal point.");
+    }
+    return value;
+}
+
+/// Parses a whole config value as an integer (no decimals, no trailing text).
+inline int parse_config_int(const std::string& text) {
+    std::size_t used = 0;
+    int value = 0;
+    try {
+        value = std::stoi(text, &used);
+    } catch (const std::exception&) {
+        used = 0;
+    }
+    if (used == 0 || text.find_first_not_of(" \t\r\n", used) != std::string::npos) {
+        throw std::invalid_argument("'" + text + "' is not a whole number.");
+    }
+    return value;
+}
+
+/// Parses true/false (also TRUE, True, 1, 0); anything else is an error.
+inline bool parse_config_bool(const std::string& text) {
+    if (text == "true" || text == "TRUE" || text == "True" || text == "1") return true;
+    if (text == "false" || text == "FALSE" || text == "False" || text == "0") return false;
+    throw unknown_option_error(text, "true, false");
+}
+
 inline const char* to_config_value(BCType type) {
     switch (type) {
         case BCType::DIRICHLET: return "DIRICHLET";
@@ -459,6 +507,10 @@ inline const char* to_config_value(LoadTableAbscissa abscissa) {
 
 inline const char* to_config_value(LoadTableFormat format) {
     return format == LoadTableFormat::CARTESIAN ? "CARTESIAN" : "POLAR";
+}
+
+inline const char* to_config_value(LoadTableAppliesTo body) {
+    return body == LoadTableAppliesTo::SHAFT ? "SHAFT" : "BEARING";
 }
 
 inline const char* to_config_value(MotionCoupling coupling) {
@@ -591,7 +643,8 @@ inline KrylovMethod krylov_method_from_config(std::string value) {
     if (value == "BCGSL" || value == "BICGSTABL" || value == "BCGS_L") return KrylovMethod::BCGSL;
     if (value == "GMRES") return KrylovMethod::GMRES;
     if (value == "FGMRES") return KrylovMethod::FGMRES;
-    return KrylovMethod::BCGS;
+    if (value == "BCGS" || value == "BICGSTAB") return KrylovMethod::BCGS;
+    throw unknown_option_error(value, "BCGS, BCGSL, GMRES, FGMRES");
 }
 
 inline LinearPreconditioner linear_preconditioner_from_config(std::string value) {
@@ -599,7 +652,8 @@ inline LinearPreconditioner linear_preconditioner_from_config(std::string value)
     if (value == "BJACOBI" || value == "BLOCK_JACOBI") return LinearPreconditioner::BJACOBI;
     if (value == "JACOBI" || value == "POINT_JACOBI") return LinearPreconditioner::JACOBI;
     if (value == "NONE") return LinearPreconditioner::NONE;
-    return LinearPreconditioner::ASM;
+    if (value == "ASM" || value == "ADDITIVE_SCHWARZ") return LinearPreconditioner::ASM;
+    throw unknown_option_error(value, "ASM, BJACOBI, JACOBI, NONE");
 }
 
 inline ConvectionScheme convection_scheme_from_config(std::string value) {
@@ -614,7 +668,8 @@ inline ConvectionScheme convection_scheme_from_config(std::string value) {
         value == "VK1989") {
         return ConvectionScheme::TYPE_DIFFERENCING;
     }
-    return ConvectionScheme::UPWIND;
+    if (value == "UPWIND" || value == "FOU" || value == "FIRST_ORDER_UPWIND") return ConvectionScheme::UPWIND;
+    throw unknown_option_error(value, "UPWIND, LINEAR, VANLEER, TYPE_DIFFERENCING");
 }
 
 inline MixtureViscosityModel mixture_viscosity_model_from_config(std::string value) {
@@ -625,7 +680,8 @@ inline MixtureViscosityModel mixture_viscosity_model_from_config(std::string val
     }
     // EINSTEIN_DILUTE and KRIEGER_DOUGHERTY were removed; MCADAMS is the default
     // and the survivor for any legacy/unknown token.
-    return MixtureViscosityModel::MCADAMS;
+    if (value == "MCADAMS" || value == "EINSTEIN_DILUTE" || value == "KRIEGER_DOUGHERTY") return MixtureViscosityModel::MCADAMS;
+    throw unknown_option_error(value, "MCADAMS, DUKLER, LINEAR");
 }
 
 inline MotionModel motion_model_from_config(std::string value) {
@@ -634,7 +690,8 @@ inline MotionModel motion_model_from_config(std::string value) {
     if (value == "MOVING_BEARING" || value == "DYNAMIC" || value == "BEARING") {
         return MotionModel::MOVING_BEARING;
     }
-    return MotionModel::STATIC;
+    if (value == "STATIC" || value == "FIXED" || value == "NONE") return MotionModel::STATIC;
+    throw unknown_option_error(value, "STATIC, STEADY_EQUILIBRIUM, MOVING_BEARING");
 }
 
 inline LoadModel load_model_from_config(std::string value) {
@@ -657,6 +714,13 @@ inline LoadTableFormat load_table_format_from_config(std::string value) {
     if (value == "POLAR") return LoadTableFormat::POLAR;
     if (value == "CARTESIAN") return LoadTableFormat::CARTESIAN;
     throw std::invalid_argument("Unknown load_table_format '" + value + "'. Options: POLAR, CARTESIAN.");
+}
+
+inline LoadTableAppliesTo load_table_applies_to_from_config(std::string value) {
+    value = normalise_config_token(value);
+    if (value == "BEARING") return LoadTableAppliesTo::BEARING;
+    if (value == "SHAFT" || value == "JOURNAL") return LoadTableAppliesTo::SHAFT;
+    throw unknown_option_error(value, "BEARING, SHAFT");
 }
 
 inline MotionCoupling motion_coupling_from_config(std::string value) {
@@ -684,7 +748,7 @@ inline TimeSteppingMethod time_stepping_from_config(std::string value) {
     if (value == "RK4" || value == "RUNGE_KUTTA_4") {
         return TimeSteppingMethod::RK4;
     }
-    return TimeSteppingMethod::EULER_IMPLICIT;
+    throw unknown_option_error(value, "EULER_IMPLICIT, EULER_EXPLICIT, CRANK_NICOLSON, RK2, RK4");
 }
 
 inline SolutionMode solution_mode_from_config(std::string value) {
@@ -692,7 +756,8 @@ inline SolutionMode solution_mode_from_config(std::string value) {
     if (value == "STEADY_STATE" || value == "STEADY" || value == "SINGLE_STEP") {
         return SolutionMode::STEADY_STATE;
     }
-    return SolutionMode::TRANSIENT;
+    if (value == "TRANSIENT" || value == "UNSTEADY") return SolutionMode::TRANSIENT;
+    throw unknown_option_error(value, "STEADY_STATE, TRANSIENT");
 }
 
 inline OutputVerbosity output_verbosity_from_config(std::string value) {
@@ -700,7 +765,8 @@ inline OutputVerbosity output_verbosity_from_config(std::string value) {
     if (value == "DETAILED" || value == "DETAIL" || value == "VERBOSE" || value == "FULL") {
         return OutputVerbosity::DETAILED;
     }
-    return OutputVerbosity::SIMPLIFIED;  // SIMPLIFIED, SIMPLE, BRIEF, COMPACT, QUIET
+    if (value == "SIMPLIFIED" || value == "SIMPLE" || value == "BRIEF" || value == "COMPACT" || value == "QUIET") return OutputVerbosity::SIMPLIFIED;
+    throw unknown_option_error(value, "SIMPLIFIED, DETAILED");
 }
 
 inline ThermalInflowMode thermal_inflow_from_config(std::string value) {
@@ -710,7 +776,8 @@ inline ThermalInflowMode thermal_inflow_from_config(std::string value) {
         return ThermalInflowMode::CONSTANT;
     }
     // ZERO_GRADIENT, OPEN, SAME_OIL, ADIABATIC, NEUMANN all map to ZERO_GRADIENT.
-    return ThermalInflowMode::ZERO_GRADIENT;
+    if (value == "ZERO_GRADIENT" || value == "OPEN" || value == "SAME_OIL" || value == "ADIABATIC" || value == "NEUMANN") return ThermalInflowMode::ZERO_GRADIENT;
+    throw unknown_option_error(value, "CONSTANT, ZERO_GRADIENT");
 }
 
 inline TemperatureModel temperature_model_from_config(std::string value) {
@@ -718,7 +785,8 @@ inline TemperatureModel temperature_model_from_config(std::string value) {
     if (value == "ENERGY_EQUATION" || value == "ENERGY" || value == "THERMAL" || value == "THD") {
         return TemperatureModel::ENERGY_EQUATION;
     }
-    return TemperatureModel::ISOTHERMAL;
+    if (value == "ISOTHERMAL" || value == "NONE" || value == "OFF") return TemperatureModel::ISOTHERMAL;
+    throw unknown_option_error(value, "ISOTHERMAL, ENERGY_EQUATION");
 }
 
 inline CrossFilmModel cross_film_model_from_config(std::string value) {
@@ -728,7 +796,8 @@ inline CrossFilmModel cross_film_model_from_config(std::string value) {
         value == "CROSS_FILM" || value == "ON" || value == "TRUE") {
         return CrossFilmModel::POLYNOMIAL;
     }
-    return CrossFilmModel::NONE;  // NONE, OFF, FALSE, UNIFORM, DEPTH_AVERAGED
+    if (value == "NONE" || value == "OFF" || value == "FALSE" || value == "UNIFORM" || value == "DEPTH_AVERAGED") return CrossFilmModel::NONE;
+    throw unknown_option_error(value, "NONE, POLYNOMIAL, FINITE_VOLUME");
 }
 
 inline BushThermalModel bush_thermal_model_from_config(std::string value) {
@@ -738,7 +807,8 @@ inline BushThermalModel bush_thermal_model_from_config(std::string value) {
         value == "FERRON" || value == "ANNULUS") {
         return BushThermalModel::CONDUCTION_2D;
     }
-    return BushThermalModel::LOCAL;  // LOCAL, 1D, RADIAL
+    if (value == "LOCAL" || value == "1D" || value == "RADIAL") return BushThermalModel::LOCAL;
+    throw unknown_option_error(value, "LOCAL, CONDUCTION_2D, CONDUCTION_3D");
 }
 
 inline BushOuterBoundary bush_outer_boundary_from_config(std::string value) {
@@ -747,7 +817,8 @@ inline BushOuterBoundary bush_outer_boundary_from_config(std::string value) {
         value == "ISOTHERMAL") {
         return BushOuterBoundary::FIXED_TEMPERATURE;
     }
-    return BushOuterBoundary::CONVECTION;  // CONVECTION, ROBIN, HTC
+    if (value == "CONVECTION" || value == "ROBIN" || value == "HTC") return BushOuterBoundary::CONVECTION;
+    throw unknown_option_error(value, "CONVECTION, FIXED_TEMPERATURE");
 }
 
 inline GrooveMixingModel groove_mixing_model_from_config(std::string value) {
@@ -759,7 +830,8 @@ inline GrooveMixingModel groove_mixing_model_from_config(std::string value) {
         return GrooveMixingModel::FLOW_WEIGHTED;
     }
     if (value == "FLUX_BALANCED") return GrooveMixingModel::FLUX_BALANCED;
-    return GrooveMixingModel::PINNED;  // PINNED, SUPPLY, NONE
+    if (value == "PINNED" || value == "SUPPLY" || value == "NONE") return GrooveMixingModel::PINNED;
+    throw unknown_option_error(value, "PINNED, FIXED_LAMBDA, FLOW_WEIGHTED, FLUX_BALANCED");
 }
 
 inline FluidPropertyModel fluid_property_model_from_config(std::string value) {
@@ -772,7 +844,8 @@ inline FluidPropertyModel fluid_property_model_from_config(std::string value) {
         value == "CAVITATION_MIXTURE" || value == "FREE_GAS") {
         return FluidPropertyModel::TWO_PHASE;
     }
-    return FluidPropertyModel::CONSTANT;
+    if (value == "CONSTANT" || value == "OIL" || value == "PURE_OIL") return FluidPropertyModel::CONSTANT;
+    throw unknown_option_error(value, "CONSTANT, SINGLE_PHASE, TWO_PHASE");
 }
 
 inline DissolvedGasSpecies dissolved_gas_species_from_config(std::string value) {
@@ -789,7 +862,8 @@ inline SolubilityModel solubility_model_from_config(std::string value) {
     if (value == "CURVE_TABLE") return SolubilityModel::CURVE_TABLE;
     if (value == "TABLE" || value == "TABULATED") return SolubilityModel::TABLE;
     // BUNSEN was removed; it is the same linear-in-p law as Henry, so map to HENRY.
-    return SolubilityModel::HENRY;
+    if (value == "HENRY" || value == "BUNSEN") return SolubilityModel::HENRY;
+    throw unknown_option_error(value, "HENRY, TABLE, CURVE_TABLE");
 }
 
 inline DensityModel density_model_from_config(std::string value) {
@@ -800,7 +874,8 @@ inline DensityModel density_model_from_config(std::string value) {
         return DensityModel::MIXTURE;
     }
     if (value == "TABLE" || value == "TABULATED") return DensityModel::TABLE;
-    return DensityModel::CONSTANT;  // CONSTANT, PURE_OIL
+    if (value == "CONSTANT" || value == "PURE_OIL") return DensityModel::CONSTANT;
+    throw unknown_option_error(value, "CONSTANT, LINEAR_TEMPERATURE, MIXTURE, TABLE");
 }
 
 inline LiquidViscosityModel liquid_viscosity_model_from_config(std::string value) {
@@ -816,7 +891,8 @@ inline LiquidViscosityModel liquid_viscosity_model_from_config(std::string value
         value == "LOG_MIXING" || value == "LOG") {
         return LiquidViscosityModel::EMPIRICAL;
     }
-    return LiquidViscosityModel::CONSTANT;  // CONSTANT, PURE_OIL
+    if (value == "CONSTANT" || value == "PURE_OIL") return LiquidViscosityModel::CONSTANT;
+    throw unknown_option_error(value, "CONSTANT, EMPIRICAL, POLYNOMIAL, TABLE, COMPOSITION_TABLE, KINEMATIC_TABLE");
 }
 
 struct InletConfig {
@@ -1086,6 +1162,9 @@ struct SimulationConfig {
     std::filesystem::path load_table_file;  // TABLE: CSV, abscissa then two ordinates
     LoadTableAbscissa load_table_abscissa = LoadTableAbscissa::PHASE_DEG;
     LoadTableFormat load_table_format = LoadTableFormat::POLAR;
+    // TABLE: BEARING = rows are the load on the bearing (applied as written),
+    // SHAFT = rows are the load on the shaft (the bearing carries the opposite).
+    LoadTableAppliesTo load_table_applies_to = LoadTableAppliesTo::BEARING;
     double load_frequency = 0.0;            // TABLE + PHASE_DEG: cycles per second [Hz]
     double load_phase_offset_deg = 0.0;     // TABLE + PHASE_DEG: phase at t = 0 [deg]
     double load_table_angle_offset_deg = 0.0; // TABLE: added to every row direction [deg]
@@ -1280,359 +1359,386 @@ struct SimulationConfig {
                 key == "density_table" || key == "viscosity_table";
             if (value.empty() && !empty_value_allowed) continue;
 
-            if (key == "R") R = std::stod(value);
-            else if (key == "c") c = std::stod(value);
-            else if (key == "e") e = std::stod(value);
-            else if (key == "L") L = std::stod(value);
-            else if (key == "attitude_angle_deg") attitude_angle_deg = std::stod(value);
-            else if (key == "load_angle_deg") load_angle_deg = std::stod(value);
-            else if (key == "n_theta_global") n_theta_global = std::stoi(value);
-            else if (key == "n_z_global") n_z_global = std::stoi(value);
-            else if (key == "end_t") end_t = std::stod(value);
-            else if (key == "dt") dt = std::stod(value);
-            else if (key == "write_interval") write_interval = std::stod(value);
-            else if (key == "solution_mode") solution_mode = solution_mode_from_config(value);
-            else if (key == "pressure_time_method" || key == "temperature_time_method") {
-                parse_warnings.push_back(
-                    key + " is ignored: field solves are backward-Euler in time.");
-            }
-            else if (key == "motion_time_method") motion_time_method = time_stepping_from_config(value);
-            else if (key == "theta_convection_scheme") theta_convection_scheme = convection_scheme_from_config(value);
-            else if (key == "thermal_convection_scheme") thermal_convection_scheme = convection_scheme_from_config(value);
-            else if (key == "gas_convection_scheme") gas_convection_scheme = convection_scheme_from_config(value);
-            else if (key == "linear_rtol") linear_rtol = std::stod(value);
-            else if (key == "linear_ksp_type") linear_ksp_type = krylov_method_from_config(value);
-            else if (key == "linear_pc_type") linear_pc_type = linear_preconditioner_from_config(value);
-            else if (key == "linear_pc_overlap") linear_pc_overlap = std::stoi(value);
-            else if (key == "linear_solver_fallbacks") linear_solver_fallbacks = std::stoi(value);
-            else if (key == "omega") omega = std::stod(value);
-            else if (key == "omega_ramp_time") omega_ramp_time = std::stod(value);
-            else if (key == "mu") mu = std::stod(value);
-            else if (key == "rho") rho = std::stod(value);
-            else if (key == "p_cav") p_cav = std::stod(value);
-            else if (key == "oil_vapor_temperature_coeff") oil_vapor_temperature_coeff = std::stod(value);
-            else if (key == "bulk_modulus") bulk_modulus = std::stod(value);
-            else if (key == "tilt_slope_x") tilt_slope_x = std::stod(value);
-            else if (key == "tilt_slope_y") tilt_slope_y = std::stod(value);
-            else if (key == "temperature_model") temperature_model = temperature_model_from_config(value);
-            else if (key == "temperature_initial") temperature_initial = std::stod(value);
-            else if (key == "temperature_reference") temperature_reference = std::stod(value);
-            else if (key == "journal_wall_temperature") journal_wall_temperature = std::stod(value);
-            else if (key == "bearing_wall_temperature") bearing_wall_temperature = std::stod(value);
-            else if (key == "rho_cp") rho_cp = std::stod(value);
-            else if (key == "liquid_specific_heat") liquid_specific_heat = std::stod(value);
-            else if (key == "thermal_conductivity") thermal_conductivity = std::stod(value);
-            else if (key == "gas_heat_capacity_cv") gas_heat_capacity_cv = std::stod(value);
-            else if (key == "dissolved_heat_capacity") dissolved_heat_capacity = std::stod(value);
-            else if (key == "desorption_internal_energy") desorption_internal_energy = std::stod(value);
-            else if (key == "gas_thermal_conductivity") gas_thermal_conductivity = std::stod(value);
-            else if (key == "journal_heat_transfer") journal_heat_transfer = std::stod(value);
-            else if (key == "bearing_heat_transfer") bearing_heat_transfer = std::stod(value);
-            else if (key == "cross_film_thermal_model") cross_film_thermal_model = cross_film_model_from_config(value);
-            else if (key == "cross_film_layers") cross_film_layers = std::stoi(value);
-            else if (key == "cross_film_profile_order") cross_film_profile_order = std::stoi(value);
-            else if (key == "cross_film_quadrature_points") cross_film_quadrature_points = std::stoi(value);
-            else if (key == "cross_film_relaxation") cross_film_relaxation = std::stod(value);
-            else if (key == "shaft_ambient_heat_transfer") shaft_ambient_heat_transfer = std::stod(value);
-            else if (key == "shaft_ambient_area_ratio") shaft_ambient_area_ratio = std::stod(value);
-            else if (key == "thermal_ambient_temperature") thermal_ambient_temperature = std::stod(value);
-            else if (key == "shaft_ambient_temperature") shaft_ambient_temperature = std::stod(value);
-            else if (key == "bush_thermal_conductivity") bush_thermal_conductivity = std::stod(value);
-            else if (key == "bush_outer_radius") bush_outer_radius = std::stod(value);
-            else if (key == "bush_outer_heat_transfer") bush_outer_heat_transfer = std::stod(value);
-            else if (key == "bush_outer_temperature") bush_outer_temperature = std::stod(value);
-            else if (key == "bush_thermal_model") bush_thermal_model = bush_thermal_model_from_config(value);
-            else if (key == "bush_radial_cells") bush_radial_cells = std::stoi(value);
-            else if (key == "bush_axial_cells") bush_axial_cells = std::stoi(value);
-            else if (key == "bush_end_heat_transfer") bush_end_heat_transfer = std::stod(value);
-            else if (key == "bush_end_natural_convection") {
-                if (is_true(value)) bush_end_natural_convection = true;
-                else if (is_false(value)) bush_end_natural_convection = false;
-                else parse_errors.push_back("bush_end_natural_convection must be true or false.");
-            }
-            else if (key == "bush_outer_boundary") bush_outer_boundary = bush_outer_boundary_from_config(value);
-            else if (key == "groove_mixing_model") groove_mixing_model = groove_mixing_model_from_config(value);
-            else if (key == "fluid_property_model") fluid_property_model = fluid_property_model_from_config(value);
-            else if (key == "dissolved_gas_species") {
-                try { dissolved_gas_species = dissolved_gas_species_from_config(value); }
-                catch (const std::invalid_argument& ex) { parse_errors.push_back(ex.what()); }
-            }
-            else if (key == "solubility_model" || key == "oil_gas_solution_model") solubility_model = solubility_model_from_config(value);
-            else if (key == "density_model") density_model = density_model_from_config(value);
-            else if (key == "density_temperature_intercept") density_temperature_intercept = std::stod(value);
-            else if (key == "density_temperature_slope") density_temperature_slope = std::stod(value);
-            else if (key == "liquid_viscosity_model" || key == "viscosity_model") liquid_viscosity_model = liquid_viscosity_model_from_config(value);
-            else if (key == "dissolved_gas_initial") dissolved_gas_initial = std::stod(value);
-            else if (key == "dissolved_gas_max") dissolved_gas_max = std::stod(value);
-            else if (key == "dissolved_gas_henry_coeff") dissolved_gas_henry_coeff = std::stod(value);
-            else if (key == "dissolved_gas_henry_temp_coeff") dissolved_gas_henry_temp_coeff = std::stod(value);
-            else if (key == "dissolved_gas_bunsen_coeff") {
-                parse_warnings.push_back(
-                    "dissolved_gas_bunsen_coeff is ignored: the BUNSEN solubility model was "
-                    "removed (use solubility_model = HENRY or TABLE).");
-            }
-            else if (key == "dissolved_gas_liquid_density") dissolved_gas_liquid_density = std::stod(value);
-            else if (key == "gas_mass_transfer_rate") gas_mass_transfer_rate = std::stod(value);
-            else if (key == "gas_absorption_rate") gas_absorption_rate = std::stod(value);
-            else if (key == "coupled_phase_equilibrium") coupled_phase_equilibrium = is_true(value);
-            else if (key == "coupled_nonlinear_tolerance") coupled_nonlinear_tolerance = std::stod(value);
-            else if (key == "coupled_fbns_initialization") {
-                if (is_true(value)) coupled_fbns_initialization = true;
-                else if (is_false(value)) coupled_fbns_initialization = false;
-                else parse_errors.push_back("coupled_fbns_initialization must be true or false.");
-            }
-            else if (key == "dissolved_gas_diffusivity") dissolved_gas_diffusivity = std::stod(value);
-            else if (key == "solution_density_gas_coeff") solution_density_gas_coeff = std::stod(value);
-            else if (key == "solution_viscosity_gas_coeff") solution_viscosity_gas_coeff = std::stod(value);
-            else if (key == "viscosity_temperature_coeff") viscosity_temperature_coeff = std::stod(value);
-            else if (key == "viscosity_pressure_coeff") viscosity_pressure_coeff = std::stod(value);
-            else if (key == "viscosity_poly_k0") viscosity_poly_k0 = std::stod(value);
-            else if (key == "viscosity_poly_k1") viscosity_poly_k1 = std::stod(value);
-            else if (key == "viscosity_poly_k2") viscosity_poly_k2 = std::stod(value);
-            else if (key == "gas_alpha_max") gas_alpha_max = std::stod(value);
-            else if (key == "gas_pressure_floor") gas_pressure_floor = std::stod(value);
-            else if (key == "mixture_viscosity_model" || key == "gas_mixture_viscosity_model") mixture_viscosity_model = mixture_viscosity_model_from_config(value);
-            else if (key == "gas_pressure_coupling") {
-                if (value == "VOID_COUPLED" || value == "VOID") gas_pressure_coupling = GasPressureCoupling::VOID_COUPLED;
-                else if (value == "NONE") gas_pressure_coupling = GasPressureCoupling::NONE;
-            }
-            else if (key == "void_coupling_relaxation") void_coupling_relaxation = std::stod(value);
-            else if (key == "mu_gas") mu_gas = std::stod(value);
-            else if (key == "diagnostics_interval") diagnostics_interval = std::stoi(value);
-            else if (key == "steady_output_interval") steady_output_interval = std::stoi(value);
-            else if (key == "property_reference_pressure") property_reference_pressure = std::stod(value);
-            else if (key == "property_reference_temperature") property_reference_temperature = std::stod(value);
-            else if (key == "solubility_table") solubility_table = parse_property_table(value);
-            else if (key == "density_table") density_table = parse_property_table(value);
-            else if (key == "viscosity_table") viscosity_table = parse_property_table(value);
-            else if (key == "solubility_table_file") solubility_table_file = value;
-            else if (key == "viscosity_table_file") viscosity_table_file = value;
-            else if (key == "viscosity_composition_file") viscosity_composition_file = value;
-            else if (key == "solution_table_file") solution_table_file = value;
-            else if (key == "solution_table_clamp") solution_table_clamp = is_true(value);
-            else if (key == "kinematic_viscosity_log_interpolation") kinematic_viscosity_log_interpolation = is_true(value);
-            else if (key == "density_table_file") density_table_file = value;
-            else if (key == "motion_model") motion_model = motion_model_from_config(value);
-            else if (key == "steady_force_tolerance") steady_force_tolerance = std::stod(value);
-            else if (key == "steady_position_step_limit") steady_position_step_limit = std::stod(value);
-            else if (key == "steady_position_fd_step") steady_position_fd_step = std::stod(value);
-            else if (key == "bearing_initial_from_attitude") {
-                if (is_true(value)) bearing_initial_from_attitude = true;
-                else if (is_false(value)) bearing_initial_from_attitude = false;
-            }
-            else if (key == "bearing_initial_x") bearing_initial_x = std::stod(value);
-            else if (key == "bearing_initial_y") bearing_initial_y = std::stod(value);
-            else if (key == "bearing_initial_z") bearing_initial_z = std::stod(value);
-            else if (key == "bearing_initial_vx") bearing_initial_vx = std::stod(value);
-            else if (key == "bearing_initial_vy") bearing_initial_vy = std::stod(value);
-            else if (key == "bearing_initial_vz") bearing_initial_vz = std::stod(value);
-            else if (key == "bearing_mass") bearing_mass = std::stod(value);
-            else if (key == "bearing_stiffness_x") bearing_stiffness_x = std::stod(value);
-            else if (key == "bearing_stiffness_y") bearing_stiffness_y = std::stod(value);
-            else if (key == "bearing_stiffness_z") bearing_stiffness_z = std::stod(value);
-            else if (key == "bearing_damping_x") bearing_damping_x = std::stod(value);
-            else if (key == "bearing_damping_y") bearing_damping_y = std::stod(value);
-            else if (key == "bearing_damping_z") bearing_damping_z = std::stod(value);
-            else if (key == "external_load_x") external_load_x = std::stod(value);
-            else if (key == "external_load_y") external_load_y = std::stod(value);
-            else if (key == "external_load_z") external_load_z = std::stod(value);
-            else if (key == "load_model") {
-                try { load_model = load_model_from_config(value); }
-                catch (const std::invalid_argument& ex) { parse_errors.push_back(ex.what()); }
-            }
-            else if (key == "load_magnitude") load_magnitude = std::stod(value);
-            else if (key == "load_rotation_start_deg") load_rotation_start_deg = std::stod(value);
-            else if (key == "load_rotation_speed") load_rotation_speed = std::stod(value);
-            else if (key == "load_table_file") load_table_file = value;
-            else if (key == "load_table_abscissa") {
-                try { load_table_abscissa = load_table_abscissa_from_config(value); }
-                catch (const std::invalid_argument& ex) { parse_errors.push_back(ex.what()); }
-            }
-            else if (key == "load_table_format") {
-                try { load_table_format = load_table_format_from_config(value); }
-                catch (const std::invalid_argument& ex) { parse_errors.push_back(ex.what()); }
-            }
-            else if (key == "load_frequency") load_frequency = std::stod(value);
-            else if (key == "load_phase_offset_deg") load_phase_offset_deg = std::stod(value);
-            else if (key == "load_table_angle_offset_deg") load_table_angle_offset_deg = std::stod(value);
-            else if (key == "load_table_scale") load_table_scale = std::stod(value);
-            else if (key == "motion_coupling") {
-                try { motion_coupling = motion_coupling_from_config(value); }
-                catch (const std::invalid_argument& ex) { parse_errors.push_back(ex.what()); }
-            }
-            else if (key == "motion_coupling_tolerance") motion_coupling_tolerance = std::stod(value);
-            else if (key == "motion_coupling_position_tolerance") motion_coupling_position_tolerance = std::stod(value);
-            else if (key == "motion_coupling_max_iters") motion_coupling_max_iters = std::stoi(value);
-            else if (key == "motion_coupling_fd_step") motion_coupling_fd_step = std::stod(value);
-            else if (key == "motion_coupling_step_limit") motion_coupling_step_limit = std::stod(value);
-            else if (key == "inlet_rotation_speed") inlet_rotation_speed = std::stod(value);
-            else if (key == "min_film_thickness") min_film_thickness = std::stod(value);
-            else if (key == "stop_on_nonpositive_film") {
-                if (is_true(value)) stop_on_nonpositive_film = true;
-                else if (is_false(value)) stop_on_nonpositive_film = false;
-            }
-            else if (key == "bc_z_south_type") {
-                if (value == "DIRICHLET") bc_z_south_type = BCType::DIRICHLET;
-                else if (value == "NEUMANN") bc_z_south_type = BCType::NEUMANN;
-                else if (value == "INLET_OUTLET") bc_z_south_type = BCType::INLET_OUTLET;
-            }
-            else if (key == "bc_z_south_val") bc_z_south_val = std::stod(value);
-            else if (key == "bc_z_south_theta") bc_z_south_theta = std::stod(value);
-            else if (key == "bc_z_south_thermal") bc_z_south_thermal = thermal_inflow_from_config(value);
-            else if (key == "bc_z_north_type") {
-                if (value == "DIRICHLET") bc_z_north_type = BCType::DIRICHLET;
-                else if (value == "NEUMANN") bc_z_north_type = BCType::NEUMANN;
-                else if (value == "INLET_OUTLET") bc_z_north_type = BCType::INLET_OUTLET;
-            }
-            else if (key == "bc_z_north_val") bc_z_north_val = std::stod(value);
-            else if (key == "bc_z_north_theta") bc_z_north_theta = std::stod(value);
-            else if (key == "bc_z_north_thermal") bc_z_north_thermal = thermal_inflow_from_config(value);
-            else if (key == "bc_z_south_temperature") bc_z_south_temperature = std::stod(value);
-            else if (key == "bc_z_north_temperature") bc_z_north_temperature = std::stod(value);
-            else if (key == "bc_z_south_dissolved_gas") bc_z_south_dissolved_gas = std::stod(value);
-            else if (key == "bc_z_north_dissolved_gas") bc_z_north_dissolved_gas = std::stod(value);
-            else if (key == "bc_z_south_free_gas_mass_fraction") bc_z_south_free_gas_mass_fraction = std::stod(value);
-            else if (key == "bc_z_north_free_gas_mass_fraction") bc_z_north_free_gas_mass_fraction = std::stod(value);
-            else if (key == "cavitation_model") {
-                if (value == "FULL_SOMMERFELD" || value == "SOMMERFELD")
-                    cavitation_model = CavitationModel::FULL_SOMMERFELD;
-                else if (value == "GUMBEL") cavitation_model = CavitationModel::GUMBEL;
-                else if (value == "JFO" || value == "ELROD_ADAMS" || value == "ELROD")
-                    cavitation_model = CavitationModel::JFO;
-                else if (value == "FBNS" || value == "COMPLEMENTARITY")
-                    cavitation_model = CavitationModel::FBNS;
-                else if (value == "COUPLED") cavitation_model = CavitationModel::COUPLED;
-            }
-            else if (key == "cavitation_threshold") {
-                if (value == "LOCAL_PSAT" || value == "PSAT")
-                    cavitation_threshold = CavitationThreshold::LOCAL_PSAT;
-                else if (value == "SCALAR_PCAV" || value == "PCAV" || value == "SCALAR")
-                    cavitation_threshold = CavitationThreshold::SCALAR_PCAV;
-            }
-            else if (key == "asperity_contact_model") {
-                if (value == "NONE") asperity_contact_model = AsperityContactModel::NONE;
-                else if (value == "GREENWOOD_TRIPP") asperity_contact_model = AsperityContactModel::GREENWOOD_TRIPP;
-                else parse_errors.push_back("asperity_contact_model must be NONE or GREENWOOD_TRIPP");
-            }
-            else if (key == "flow_factor_model") {
-                if (value == "NONE") flow_factor_model = FlowFactorModel::NONE;
-                else if (value == "PATIR_CHENG") flow_factor_model = FlowFactorModel::PATIR_CHENG;
-                else parse_errors.push_back("flow_factor_model must be NONE or PATIR_CHENG");
-            }
-            else if (key == "roughness_rq_shaft") roughness_rq_shaft = std::stod(value);
-            else if (key == "roughness_rq_bush") roughness_rq_bush = std::stod(value);
-            else if (key == "asperity_eta_beta_sigma") asperity_eta_beta_sigma = std::stod(value);
-            else if (key == "asperity_sigma_over_beta") asperity_sigma_over_beta = std::stod(value);
-            else if (key == "contact_modulus") contact_modulus = std::stod(value);
-            else if (key == "boundary_friction_coefficient") boundary_friction_coefficient = std::stod(value);
-            else if (key == "cavitated_film_model") {
-                if (value == "STRIATED") cavitated_film_model = CavitatedFilmModel::STRIATED;
-                else if (value == "FULL_FILM") cavitated_film_model = CavitatedFilmModel::FULL_FILM;
-            }
-            else if (key == "consistent_boundary_flux") {
-                if (is_true(value)) consistent_boundary_flux = true;
-                else if (is_false(value)) consistent_boundary_flux = false;
-            }
-            else if (key == "coupling_max_iters") coupling_max_iters = std::stoi(value);
-            else if (key == "coupling_tolerance") coupling_tolerance = std::stod(value);
-            else if (key == "steady_pressure_inner_only") {
-                if (is_true(value)) steady_pressure_inner_only = true;
-                else if (is_false(value)) steady_pressure_inner_only = false;
-                else parse_errors.push_back("steady_pressure_inner_only must be true or false.");
-            }
-            else if (key == "coupling_relaxation") coupling_relaxation = std::stod(value);
-            else if (key == "coupling_keep_best_iterate") {
-                if (is_true(value)) coupling_keep_best_iterate = true;
-                else if (is_false(value)) coupling_keep_best_iterate = false;
-            }
-            else if (key == "coupling_relaxation_mode") {
-                if (value == "ADAPTIVE") coupling_relaxation_mode = CouplingRelaxationMode::ADAPTIVE;
-                else if (value == "FIXED") coupling_relaxation_mode = CouplingRelaxationMode::FIXED;
-            }
-            else if (key == "coupling_relaxation_min") coupling_relaxation_min = std::stod(value);
-            else if (key == "coupling_relaxation_backoff") coupling_relaxation_backoff = std::stod(value);
-            else if (key == "coupling_relaxation_growth") coupling_relaxation_growth = std::stod(value);
-            else if (key == "steady_gas_model") {
-                if (value == "EQUILIBRIUM") steady_gas_model = SteadyGasModel::EQUILIBRIUM;
-                else if (value == "FROZEN") steady_gas_model = SteadyGasModel::FROZEN;
-            }
-            else if (key == "allow_frozen_gas_steady") {
-                if (is_true(value)) allow_frozen_gas_steady = true;
-                else if (is_false(value)) allow_frozen_gas_steady = false;
-            }
-            else if (key == "max_outer_iters") max_outer_iters = std::stoi(value);
-            else if (key == "outer_tol") outer_tol = std::stod(value);
-            else if (key == "fbns_max_iters") fbns_max_iters = std::stoi(value);
-            else if (key == "fbns_tol") fbns_tol = std::stod(value);
-            else if (key == "fbns_relaxation") fbns_relaxation = std::stod(value);
-            else if (key == "fbns_pressure_scale") fbns_pressure_scale = std::stod(value);
-            else if (key == "theta_min") theta_min = std::stod(value);
-            else if (key == "log_outer_iters") {
-                if (is_true(value)) log_outer_iters = true;
-                else if (is_false(value)) log_outer_iters = false;
-            }
-            else if (key == "log_coupling_history") {
-                if (is_true(value)) log_coupling_history = true;
-                else if (is_false(value)) log_coupling_history = false;
-            }
-            else if (key == "output_dir") output_dir = value;
-            else if (key == "steady_initial_state_file") steady_initial_state_file = value;
-            else if (key == "filename_prefix") filename_prefix = value;
-            else if (key == "output_verbosity") output_verbosity = output_verbosity_from_config(value);
-            else if (key == "output_write_3d") {
-                if (is_true(value)) output_write_3d = true;
-                else if (is_false(value)) output_write_3d = false;
-            }
-            else if (key == "output_write_flat") {
-                if (is_true(value)) output_write_flat = true;
-                else if (is_false(value)) output_write_flat = false;
-            }
-            else if (key == "output_fields") output_fields = parse_output_fields(value);
-            else if (key == "inlet_circular") {
-                InletConfig inlet;
-                inlet.type = InletConfig::Type::CIRCULAR;
-                std::stringstream ss(value);
-                ss >> inlet.theta >> inlet.z >> inlet.size >> inlet.p_supply;
-                // Optional 5th token = fresh-oil supply temperature -> actual fed inlet.
-                // Optional 6th/7th = hot-oil carry-over lambda and supply flow rate.
-                if (ss >> inlet.t_supply) inlet.feeds_fresh_oil = true;
-                // Read into temporaries: a failed extraction zeroes its target in
-                // C++11 and later, which would silently overwrite mixing_lambda = 1.
-                double token = 0.0;
-                if (ss >> token) inlet.mixing_lambda = token;
-                if (ss >> token) inlet.supply_flow_rate = token;
-                inlets.push_back(inlet);
-            }
-            else if (key == "inlet_groove") {
-                InletConfig inlet;
-                inlet.type = InletConfig::Type::GROOVE;
-                std::stringstream ss(value);
-                ss >> inlet.theta >> inlet.size >> inlet.p_supply;
-                // Optional 4th token = fresh-oil supply temperature -> actual fed inlet.
-                // Optional 5th/6th = hot-oil carry-over lambda and supply flow rate.
-                if (ss >> inlet.t_supply) inlet.feeds_fresh_oil = true;
-                double token = 0.0;
-                if (ss >> token) inlet.mixing_lambda = token;
-                if (ss >> token) inlet.supply_flow_rate = token;
-                inlets.push_back(inlet);
-            }
-            else if (key == "inlet_species") {
-                std::stringstream ss(value);
-                std::size_t index; double concentration, quality;
-                if (!(ss >> index >> concentration >> quality) || index >= inlets.size())
-                    parse_errors.push_back("inlet_species requires an existing zero-based inlet index, dissolved fraction and free mass fraction");
-                else {
-                    inlets[index].dissolved_gas = concentration;
-                    inlets[index].free_gas_mass_fraction = quality;
+            // A value that does not parse is an error naming its key, never a default.
+            try {
+                if (key == "R") R = parse_config_double(value);
+                else if (key == "c") c = parse_config_double(value);
+                else if (key == "e") e = parse_config_double(value);
+                else if (key == "L") L = parse_config_double(value);
+                else if (key == "attitude_angle_deg") attitude_angle_deg = parse_config_double(value);
+                else if (key == "load_angle_deg") load_angle_deg = parse_config_double(value);
+                else if (key == "n_theta_global") n_theta_global = parse_config_int(value);
+                else if (key == "n_z_global") n_z_global = parse_config_int(value);
+                else if (key == "end_t") end_t = parse_config_double(value);
+                else if (key == "dt") dt = parse_config_double(value);
+                else if (key == "write_interval") write_interval = parse_config_double(value);
+                else if (key == "solution_mode") solution_mode = solution_mode_from_config(value);
+                else if (key == "pressure_time_method" || key == "temperature_time_method") {
+                    parse_warnings.push_back(
+                        key + " is ignored: field solves are backward-Euler in time.");
                 }
-            }
-            // Terminal branch: an unrecognized key is a hard error, not silence.
-            // Without it a misspelling parses as a no-op and the run proceeds with
-            // the default -- which is how `cross_film_model = NONE` sat in the
-            // Ferron THD case templates through a whole validation campaign while
-            // the parser only ever knew `cross_film_thermal_model`.
-            else {
-                parse_errors.push_back(unknown_key_message(key));
+                else if (key == "motion_time_method") motion_time_method = time_stepping_from_config(value);
+                else if (key == "theta_convection_scheme") theta_convection_scheme = convection_scheme_from_config(value);
+                else if (key == "thermal_convection_scheme") thermal_convection_scheme = convection_scheme_from_config(value);
+                else if (key == "gas_convection_scheme") gas_convection_scheme = convection_scheme_from_config(value);
+                else if (key == "linear_rtol") linear_rtol = parse_config_double(value);
+                else if (key == "linear_ksp_type") linear_ksp_type = krylov_method_from_config(value);
+                else if (key == "linear_pc_type") linear_pc_type = linear_preconditioner_from_config(value);
+                else if (key == "linear_pc_overlap") linear_pc_overlap = parse_config_int(value);
+                else if (key == "linear_solver_fallbacks") linear_solver_fallbacks = parse_config_int(value);
+                else if (key == "omega") omega = parse_config_double(value);
+                else if (key == "omega_ramp_time") omega_ramp_time = parse_config_double(value);
+                else if (key == "mu") mu = parse_config_double(value);
+                else if (key == "rho") rho = parse_config_double(value);
+                else if (key == "p_cav") p_cav = parse_config_double(value);
+                else if (key == "oil_vapor_temperature_coeff") oil_vapor_temperature_coeff = parse_config_double(value);
+                else if (key == "bulk_modulus") bulk_modulus = parse_config_double(value);
+                else if (key == "tilt_slope_x") tilt_slope_x = parse_config_double(value);
+                else if (key == "tilt_slope_y") tilt_slope_y = parse_config_double(value);
+                else if (key == "temperature_model") temperature_model = temperature_model_from_config(value);
+                else if (key == "temperature_initial") temperature_initial = parse_config_double(value);
+                else if (key == "temperature_reference") temperature_reference = parse_config_double(value);
+                else if (key == "journal_wall_temperature") journal_wall_temperature = parse_config_double(value);
+                else if (key == "bearing_wall_temperature") bearing_wall_temperature = parse_config_double(value);
+                else if (key == "rho_cp") rho_cp = parse_config_double(value);
+                else if (key == "liquid_specific_heat") liquid_specific_heat = parse_config_double(value);
+                else if (key == "thermal_conductivity") thermal_conductivity = parse_config_double(value);
+                else if (key == "gas_heat_capacity_cv") gas_heat_capacity_cv = parse_config_double(value);
+                else if (key == "dissolved_heat_capacity") dissolved_heat_capacity = parse_config_double(value);
+                else if (key == "desorption_internal_energy") desorption_internal_energy = parse_config_double(value);
+                else if (key == "gas_thermal_conductivity") gas_thermal_conductivity = parse_config_double(value);
+                else if (key == "journal_heat_transfer") journal_heat_transfer = parse_config_double(value);
+                else if (key == "bearing_heat_transfer") bearing_heat_transfer = parse_config_double(value);
+                else if (key == "cross_film_thermal_model") cross_film_thermal_model = cross_film_model_from_config(value);
+                else if (key == "cross_film_layers") cross_film_layers = parse_config_int(value);
+                else if (key == "cross_film_profile_order") cross_film_profile_order = parse_config_int(value);
+                else if (key == "cross_film_quadrature_points") cross_film_quadrature_points = parse_config_int(value);
+                else if (key == "cross_film_relaxation") cross_film_relaxation = parse_config_double(value);
+                else if (key == "shaft_ambient_heat_transfer") shaft_ambient_heat_transfer = parse_config_double(value);
+                else if (key == "shaft_ambient_area_ratio") shaft_ambient_area_ratio = parse_config_double(value);
+                else if (key == "thermal_ambient_temperature") thermal_ambient_temperature = parse_config_double(value);
+                else if (key == "shaft_ambient_temperature") shaft_ambient_temperature = parse_config_double(value);
+                else if (key == "bush_thermal_conductivity") bush_thermal_conductivity = parse_config_double(value);
+                else if (key == "bush_outer_radius") bush_outer_radius = parse_config_double(value);
+                else if (key == "bush_outer_heat_transfer") bush_outer_heat_transfer = parse_config_double(value);
+                else if (key == "bush_outer_temperature") bush_outer_temperature = parse_config_double(value);
+                else if (key == "bush_thermal_model") bush_thermal_model = bush_thermal_model_from_config(value);
+                else if (key == "bush_radial_cells") bush_radial_cells = parse_config_int(value);
+                else if (key == "bush_axial_cells") bush_axial_cells = parse_config_int(value);
+                else if (key == "bush_end_heat_transfer") bush_end_heat_transfer = parse_config_double(value);
+                else if (key == "bush_end_natural_convection") {
+                    if (is_true(value)) bush_end_natural_convection = true;
+                    else if (is_false(value)) bush_end_natural_convection = false;
+                    else parse_errors.push_back("bush_end_natural_convection must be true or false.");
+                }
+                else if (key == "bush_outer_boundary") bush_outer_boundary = bush_outer_boundary_from_config(value);
+                else if (key == "groove_mixing_model") groove_mixing_model = groove_mixing_model_from_config(value);
+                else if (key == "fluid_property_model") fluid_property_model = fluid_property_model_from_config(value);
+                else if (key == "dissolved_gas_species") {
+                    try { dissolved_gas_species = dissolved_gas_species_from_config(value); }
+                    catch (const std::invalid_argument& ex) { parse_errors.push_back(ex.what()); }
+                }
+                else if (key == "solubility_model" || key == "oil_gas_solution_model") solubility_model = solubility_model_from_config(value);
+                else if (key == "density_model") density_model = density_model_from_config(value);
+                else if (key == "density_temperature_intercept") density_temperature_intercept = parse_config_double(value);
+                else if (key == "density_temperature_slope") density_temperature_slope = parse_config_double(value);
+                else if (key == "liquid_viscosity_model" || key == "viscosity_model") liquid_viscosity_model = liquid_viscosity_model_from_config(value);
+                else if (key == "dissolved_gas_initial") dissolved_gas_initial = parse_config_double(value);
+                else if (key == "dissolved_gas_max") dissolved_gas_max = parse_config_double(value);
+                else if (key == "dissolved_gas_henry_coeff") dissolved_gas_henry_coeff = parse_config_double(value);
+                else if (key == "dissolved_gas_henry_temp_coeff") dissolved_gas_henry_temp_coeff = parse_config_double(value);
+                else if (key == "dissolved_gas_bunsen_coeff") {
+                    parse_warnings.push_back(
+                        "dissolved_gas_bunsen_coeff is ignored: the BUNSEN solubility model was "
+                        "removed (use solubility_model = HENRY or TABLE).");
+                }
+                else if (key == "dissolved_gas_liquid_density") dissolved_gas_liquid_density = parse_config_double(value);
+                else if (key == "gas_mass_transfer_rate") gas_mass_transfer_rate = parse_config_double(value);
+                else if (key == "gas_absorption_rate") gas_absorption_rate = parse_config_double(value);
+                else if (key == "coupled_phase_equilibrium") coupled_phase_equilibrium = parse_config_bool(value);
+                else if (key == "coupled_nonlinear_tolerance") coupled_nonlinear_tolerance = parse_config_double(value);
+                else if (key == "coupled_fbns_initialization") {
+                    if (is_true(value)) coupled_fbns_initialization = true;
+                    else if (is_false(value)) coupled_fbns_initialization = false;
+                    else parse_errors.push_back("coupled_fbns_initialization must be true or false.");
+                }
+                else if (key == "dissolved_gas_diffusivity") dissolved_gas_diffusivity = parse_config_double(value);
+                else if (key == "solution_density_gas_coeff") solution_density_gas_coeff = parse_config_double(value);
+                else if (key == "solution_viscosity_gas_coeff") solution_viscosity_gas_coeff = parse_config_double(value);
+                else if (key == "viscosity_temperature_coeff") viscosity_temperature_coeff = parse_config_double(value);
+                else if (key == "viscosity_pressure_coeff") viscosity_pressure_coeff = parse_config_double(value);
+                else if (key == "viscosity_poly_k0") viscosity_poly_k0 = parse_config_double(value);
+                else if (key == "viscosity_poly_k1") viscosity_poly_k1 = parse_config_double(value);
+                else if (key == "viscosity_poly_k2") viscosity_poly_k2 = parse_config_double(value);
+                else if (key == "gas_alpha_max") gas_alpha_max = parse_config_double(value);
+                else if (key == "gas_pressure_floor") gas_pressure_floor = parse_config_double(value);
+                else if (key == "mixture_viscosity_model" || key == "gas_mixture_viscosity_model") mixture_viscosity_model = mixture_viscosity_model_from_config(value);
+                else if (key == "gas_pressure_coupling") {
+                    if (value == "VOID_COUPLED" || value == "VOID") gas_pressure_coupling = GasPressureCoupling::VOID_COUPLED;
+                    else if (value == "NONE") gas_pressure_coupling = GasPressureCoupling::NONE;
+                    else throw unknown_option_error(value, "VOID_COUPLED, VOID, NONE");
+                }
+                else if (key == "void_coupling_relaxation") void_coupling_relaxation = parse_config_double(value);
+                else if (key == "mu_gas") mu_gas = parse_config_double(value);
+                else if (key == "diagnostics_interval") diagnostics_interval = parse_config_int(value);
+                else if (key == "steady_output_interval") steady_output_interval = parse_config_int(value);
+                else if (key == "property_reference_pressure") property_reference_pressure = parse_config_double(value);
+                else if (key == "property_reference_temperature") property_reference_temperature = parse_config_double(value);
+                else if (key == "solubility_table") solubility_table = parse_property_table(value);
+                else if (key == "density_table") density_table = parse_property_table(value);
+                else if (key == "viscosity_table") viscosity_table = parse_property_table(value);
+                else if (key == "solubility_table_file") solubility_table_file = value;
+                else if (key == "viscosity_table_file") viscosity_table_file = value;
+                else if (key == "viscosity_composition_file") viscosity_composition_file = value;
+                else if (key == "solution_table_file") solution_table_file = value;
+                else if (key == "solution_table_clamp") solution_table_clamp = parse_config_bool(value);
+                else if (key == "kinematic_viscosity_log_interpolation") kinematic_viscosity_log_interpolation = parse_config_bool(value);
+                else if (key == "density_table_file") density_table_file = value;
+                else if (key == "motion_model") motion_model = motion_model_from_config(value);
+                else if (key == "steady_force_tolerance") steady_force_tolerance = parse_config_double(value);
+                else if (key == "steady_position_step_limit") steady_position_step_limit = parse_config_double(value);
+                else if (key == "steady_position_fd_step") steady_position_fd_step = parse_config_double(value);
+                else if (key == "bearing_initial_from_attitude") {
+                    if (is_true(value)) bearing_initial_from_attitude = true;
+                    else if (is_false(value)) bearing_initial_from_attitude = false;
+                    else throw unknown_option_error(value, "true, false");
+                }
+                else if (key == "bearing_initial_x") bearing_initial_x = parse_config_double(value);
+                else if (key == "bearing_initial_y") bearing_initial_y = parse_config_double(value);
+                else if (key == "bearing_initial_z") bearing_initial_z = parse_config_double(value);
+                else if (key == "bearing_initial_vx") bearing_initial_vx = parse_config_double(value);
+                else if (key == "bearing_initial_vy") bearing_initial_vy = parse_config_double(value);
+                else if (key == "bearing_initial_vz") bearing_initial_vz = parse_config_double(value);
+                else if (key == "bearing_mass") bearing_mass = parse_config_double(value);
+                else if (key == "bearing_stiffness_x") bearing_stiffness_x = parse_config_double(value);
+                else if (key == "bearing_stiffness_y") bearing_stiffness_y = parse_config_double(value);
+                else if (key == "bearing_stiffness_z") bearing_stiffness_z = parse_config_double(value);
+                else if (key == "bearing_damping_x") bearing_damping_x = parse_config_double(value);
+                else if (key == "bearing_damping_y") bearing_damping_y = parse_config_double(value);
+                else if (key == "bearing_damping_z") bearing_damping_z = parse_config_double(value);
+                else if (key == "external_load_x") external_load_x = parse_config_double(value);
+                else if (key == "external_load_y") external_load_y = parse_config_double(value);
+                else if (key == "external_load_z") external_load_z = parse_config_double(value);
+                else if (key == "load_model") {
+                    try { load_model = load_model_from_config(value); }
+                    catch (const std::invalid_argument& ex) { parse_errors.push_back(ex.what()); }
+                }
+                else if (key == "load_magnitude") load_magnitude = parse_config_double(value);
+                else if (key == "load_rotation_start_deg") load_rotation_start_deg = parse_config_double(value);
+                else if (key == "load_rotation_speed") load_rotation_speed = parse_config_double(value);
+                else if (key == "load_table_file") load_table_file = value;
+                else if (key == "load_table_abscissa") {
+                    try { load_table_abscissa = load_table_abscissa_from_config(value); }
+                    catch (const std::invalid_argument& ex) { parse_errors.push_back(ex.what()); }
+                }
+                else if (key == "load_table_format") {
+                    try { load_table_format = load_table_format_from_config(value); }
+                    catch (const std::invalid_argument& ex) { parse_errors.push_back(ex.what()); }
+                }
+                else if (key == "load_table_applies_to")
+                    load_table_applies_to = load_table_applies_to_from_config(value);
+                else if (key == "load_frequency") load_frequency = parse_config_double(value);
+                else if (key == "load_phase_offset_deg") load_phase_offset_deg = parse_config_double(value);
+                else if (key == "load_table_angle_offset_deg") load_table_angle_offset_deg = parse_config_double(value);
+                else if (key == "load_table_scale") load_table_scale = parse_config_double(value);
+                else if (key == "motion_coupling") {
+                    try { motion_coupling = motion_coupling_from_config(value); }
+                    catch (const std::invalid_argument& ex) { parse_errors.push_back(ex.what()); }
+                }
+                else if (key == "motion_coupling_tolerance") motion_coupling_tolerance = parse_config_double(value);
+                else if (key == "motion_coupling_position_tolerance") motion_coupling_position_tolerance = parse_config_double(value);
+                else if (key == "motion_coupling_max_iters") motion_coupling_max_iters = parse_config_int(value);
+                else if (key == "motion_coupling_fd_step") motion_coupling_fd_step = parse_config_double(value);
+                else if (key == "motion_coupling_step_limit") motion_coupling_step_limit = parse_config_double(value);
+                else if (key == "inlet_rotation_speed") inlet_rotation_speed = parse_config_double(value);
+                else if (key == "min_film_thickness") min_film_thickness = parse_config_double(value);
+                else if (key == "stop_on_nonpositive_film") {
+                    if (is_true(value)) stop_on_nonpositive_film = true;
+                    else if (is_false(value)) stop_on_nonpositive_film = false;
+                    else throw unknown_option_error(value, "true, false");
+                }
+                else if (key == "bc_z_south_type") {
+                    if (value == "DIRICHLET") bc_z_south_type = BCType::DIRICHLET;
+                    else if (value == "NEUMANN") bc_z_south_type = BCType::NEUMANN;
+                    else if (value == "INLET_OUTLET") bc_z_south_type = BCType::INLET_OUTLET;
+                    else throw unknown_option_error(value, "DIRICHLET, NEUMANN, INLET_OUTLET");
+                }
+                else if (key == "bc_z_south_val") bc_z_south_val = parse_config_double(value);
+                else if (key == "bc_z_south_theta") bc_z_south_theta = parse_config_double(value);
+                else if (key == "bc_z_south_thermal") bc_z_south_thermal = thermal_inflow_from_config(value);
+                else if (key == "bc_z_north_type") {
+                    if (value == "DIRICHLET") bc_z_north_type = BCType::DIRICHLET;
+                    else if (value == "NEUMANN") bc_z_north_type = BCType::NEUMANN;
+                    else if (value == "INLET_OUTLET") bc_z_north_type = BCType::INLET_OUTLET;
+                    else throw unknown_option_error(value, "DIRICHLET, NEUMANN, INLET_OUTLET");
+                }
+                else if (key == "bc_z_north_val") bc_z_north_val = parse_config_double(value);
+                else if (key == "bc_z_north_theta") bc_z_north_theta = parse_config_double(value);
+                else if (key == "bc_z_north_thermal") bc_z_north_thermal = thermal_inflow_from_config(value);
+                else if (key == "bc_z_south_temperature") bc_z_south_temperature = parse_config_double(value);
+                else if (key == "bc_z_north_temperature") bc_z_north_temperature = parse_config_double(value);
+                else if (key == "bc_z_south_dissolved_gas") bc_z_south_dissolved_gas = parse_config_double(value);
+                else if (key == "bc_z_north_dissolved_gas") bc_z_north_dissolved_gas = parse_config_double(value);
+                else if (key == "bc_z_south_free_gas_mass_fraction") bc_z_south_free_gas_mass_fraction = parse_config_double(value);
+                else if (key == "bc_z_north_free_gas_mass_fraction") bc_z_north_free_gas_mass_fraction = parse_config_double(value);
+                else if (key == "cavitation_model") {
+                    if (value == "FULL_SOMMERFELD" || value == "SOMMERFELD")
+                        cavitation_model = CavitationModel::FULL_SOMMERFELD;
+                    else if (value == "GUMBEL") cavitation_model = CavitationModel::GUMBEL;
+                    else if (value == "JFO" || value == "ELROD_ADAMS" || value == "ELROD")
+                        cavitation_model = CavitationModel::JFO;
+                    else if (value == "FBNS" || value == "COMPLEMENTARITY")
+                        cavitation_model = CavitationModel::FBNS;
+                    else if (value == "COUPLED") cavitation_model = CavitationModel::COUPLED;
+                    else throw unknown_option_error(value, "FULL_SOMMERFELD, SOMMERFELD, GUMBEL, JFO, ELROD_ADAMS, ELROD, FBNS, COMPLEMENTARITY, COUPLED");
+                }
+                else if (key == "cavitation_threshold") {
+                    if (value == "LOCAL_PSAT" || value == "PSAT")
+                        cavitation_threshold = CavitationThreshold::LOCAL_PSAT;
+                    else if (value == "SCALAR_PCAV" || value == "PCAV" || value == "SCALAR")
+                        cavitation_threshold = CavitationThreshold::SCALAR_PCAV;
+                    else throw unknown_option_error(value, "LOCAL_PSAT, PSAT, SCALAR_PCAV, PCAV, SCALAR");
+                }
+                else if (key == "asperity_contact_model") {
+                    if (value == "NONE") asperity_contact_model = AsperityContactModel::NONE;
+                    else if (value == "GREENWOOD_TRIPP") asperity_contact_model = AsperityContactModel::GREENWOOD_TRIPP;
+                    else parse_errors.push_back("asperity_contact_model must be NONE or GREENWOOD_TRIPP");
+                }
+                else if (key == "flow_factor_model") {
+                    if (value == "NONE") flow_factor_model = FlowFactorModel::NONE;
+                    else if (value == "PATIR_CHENG") flow_factor_model = FlowFactorModel::PATIR_CHENG;
+                    else parse_errors.push_back("flow_factor_model must be NONE or PATIR_CHENG");
+                }
+                else if (key == "roughness_rq_shaft") roughness_rq_shaft = parse_config_double(value);
+                else if (key == "roughness_rq_bush") roughness_rq_bush = parse_config_double(value);
+                else if (key == "asperity_eta_beta_sigma") asperity_eta_beta_sigma = parse_config_double(value);
+                else if (key == "asperity_sigma_over_beta") asperity_sigma_over_beta = parse_config_double(value);
+                else if (key == "contact_modulus") contact_modulus = parse_config_double(value);
+                else if (key == "boundary_friction_coefficient") boundary_friction_coefficient = parse_config_double(value);
+                else if (key == "cavitated_film_model") {
+                    if (value == "STRIATED") cavitated_film_model = CavitatedFilmModel::STRIATED;
+                    else if (value == "FULL_FILM") cavitated_film_model = CavitatedFilmModel::FULL_FILM;
+                    else throw unknown_option_error(value, "STRIATED, FULL_FILM");
+                }
+                else if (key == "consistent_boundary_flux") {
+                    if (is_true(value)) consistent_boundary_flux = true;
+                    else if (is_false(value)) consistent_boundary_flux = false;
+                    else throw unknown_option_error(value, "true, false");
+                }
+                else if (key == "coupling_max_iters") coupling_max_iters = parse_config_int(value);
+                else if (key == "coupling_tolerance") coupling_tolerance = parse_config_double(value);
+                else if (key == "steady_pressure_inner_only") {
+                    if (is_true(value)) steady_pressure_inner_only = true;
+                    else if (is_false(value)) steady_pressure_inner_only = false;
+                    else parse_errors.push_back("steady_pressure_inner_only must be true or false.");
+                }
+                else if (key == "coupling_relaxation") coupling_relaxation = parse_config_double(value);
+                else if (key == "coupling_keep_best_iterate") {
+                    if (is_true(value)) coupling_keep_best_iterate = true;
+                    else if (is_false(value)) coupling_keep_best_iterate = false;
+                    else throw unknown_option_error(value, "true, false");
+                }
+                else if (key == "coupling_relaxation_mode") {
+                    if (value == "ADAPTIVE") coupling_relaxation_mode = CouplingRelaxationMode::ADAPTIVE;
+                    else if (value == "FIXED") coupling_relaxation_mode = CouplingRelaxationMode::FIXED;
+                    else throw unknown_option_error(value, "ADAPTIVE, FIXED");
+                }
+                else if (key == "coupling_relaxation_min") coupling_relaxation_min = parse_config_double(value);
+                else if (key == "coupling_relaxation_backoff") coupling_relaxation_backoff = parse_config_double(value);
+                else if (key == "coupling_relaxation_growth") coupling_relaxation_growth = parse_config_double(value);
+                else if (key == "steady_gas_model") {
+                    if (value == "EQUILIBRIUM") steady_gas_model = SteadyGasModel::EQUILIBRIUM;
+                    else if (value == "FROZEN") steady_gas_model = SteadyGasModel::FROZEN;
+                    else throw unknown_option_error(value, "EQUILIBRIUM, FROZEN");
+                }
+                else if (key == "allow_frozen_gas_steady") {
+                    if (is_true(value)) allow_frozen_gas_steady = true;
+                    else if (is_false(value)) allow_frozen_gas_steady = false;
+                    else throw unknown_option_error(value, "true, false");
+                }
+                else if (key == "max_outer_iters") max_outer_iters = parse_config_int(value);
+                else if (key == "outer_tol") outer_tol = parse_config_double(value);
+                else if (key == "fbns_max_iters") fbns_max_iters = parse_config_int(value);
+                else if (key == "fbns_tol") fbns_tol = parse_config_double(value);
+                else if (key == "fbns_relaxation") fbns_relaxation = parse_config_double(value);
+                else if (key == "fbns_pressure_scale") fbns_pressure_scale = parse_config_double(value);
+                else if (key == "theta_min") theta_min = parse_config_double(value);
+                else if (key == "log_outer_iters") {
+                    if (is_true(value)) log_outer_iters = true;
+                    else if (is_false(value)) log_outer_iters = false;
+                    else throw unknown_option_error(value, "true, false");
+                }
+                else if (key == "log_coupling_history") {
+                    if (is_true(value)) log_coupling_history = true;
+                    else if (is_false(value)) log_coupling_history = false;
+                    else throw unknown_option_error(value, "true, false");
+                }
+                else if (key == "output_dir") output_dir = value;
+                else if (key == "steady_initial_state_file") steady_initial_state_file = value;
+                else if (key == "filename_prefix") filename_prefix = value;
+                else if (key == "output_verbosity") output_verbosity = output_verbosity_from_config(value);
+                else if (key == "output_write_3d") {
+                    if (is_true(value)) output_write_3d = true;
+                    else if (is_false(value)) output_write_3d = false;
+                    else throw unknown_option_error(value, "true, false");
+                }
+                else if (key == "output_write_flat") {
+                    if (is_true(value)) output_write_flat = true;
+                    else if (is_false(value)) output_write_flat = false;
+                    else throw unknown_option_error(value, "true, false");
+                }
+                else if (key == "output_fields") output_fields = parse_output_fields(value);
+                else if (key == "inlet_circular") {
+                    InletConfig inlet;
+                    inlet.type = InletConfig::Type::CIRCULAR;
+                    std::stringstream ss(value);
+                    ss >> inlet.theta >> inlet.z >> inlet.size >> inlet.p_supply;
+                    // Optional 5th token = fresh-oil supply temperature -> actual fed inlet.
+                    // Optional 6th/7th = hot-oil carry-over lambda and supply flow rate.
+                    if (ss >> inlet.t_supply) inlet.feeds_fresh_oil = true;
+                    // Read into temporaries: a failed extraction zeroes its target in
+                    // C++11 and later, which would silently overwrite mixing_lambda = 1.
+                    double token = 0.0;
+                    if (ss >> token) inlet.mixing_lambda = token;
+                    if (ss >> token) inlet.supply_flow_rate = token;
+                    inlets.push_back(inlet);
+                }
+                else if (key == "inlet_groove") {
+                    InletConfig inlet;
+                    inlet.type = InletConfig::Type::GROOVE;
+                    std::stringstream ss(value);
+                    ss >> inlet.theta >> inlet.size >> inlet.p_supply;
+                    // Optional 4th token = fresh-oil supply temperature -> actual fed inlet.
+                    // Optional 5th/6th = hot-oil carry-over lambda and supply flow rate.
+                    if (ss >> inlet.t_supply) inlet.feeds_fresh_oil = true;
+                    double token = 0.0;
+                    if (ss >> token) inlet.mixing_lambda = token;
+                    if (ss >> token) inlet.supply_flow_rate = token;
+                    inlets.push_back(inlet);
+                }
+                else if (key == "inlet_species") {
+                    std::stringstream ss(value);
+                    std::size_t index; double concentration, quality;
+                    if (!(ss >> index >> concentration >> quality) || index >= inlets.size())
+                        parse_errors.push_back("inlet_species requires an existing zero-based inlet index, dissolved fraction and free mass fraction");
+                    else {
+                        inlets[index].dissolved_gas = concentration;
+                        inlets[index].free_gas_mass_fraction = quality;
+                    }
+                }
+                // Terminal branch: an unrecognized key is a hard error, not silence.
+                // Without it a misspelling parses as a no-op and the run proceeds with
+                // the default -- which is how `cross_film_model = NONE` sat in the
+                // Ferron THD case templates through a whole validation campaign while
+                // the parser only ever knew `cross_film_thermal_model`.
+                else {
+                    parse_errors.push_back(unknown_key_message(key));
+                }
+            } catch (const std::exception& ex) {
+                const std::string message = ex.what();
+                parse_errors.push_back(message.rfind("Unknown", 0) == 0 || message.rfind("Unsupported", 0) == 0
+                                           ? message
+                                           : key + ": " + message);
             }
         }
     }
@@ -2965,6 +3071,9 @@ struct SimulationConfig {
             << "load_table_abscissa = " << to_config_value(load_table_abscissa) << "\n"
             << "# load_table_format options: POLAR (magnitude, angle_deg), CARTESIAN (x, y)\n"
             << "load_table_format = " << to_config_value(load_table_format) << "\n"
+            << "# load_table_applies_to options: BEARING (rows = load on the bearing),\n"
+            << "#   SHAFT (rows = load on the shaft; applied reversed to the bearing)\n"
+            << "load_table_applies_to = " << to_config_value(load_table_applies_to) << "\n"
             << "load_frequency = " << load_frequency << "\n"
             << "load_phase_offset_deg = " << load_phase_offset_deg << "\n"
             << "load_table_angle_offset_deg = " << load_table_angle_offset_deg << "\n"
@@ -3163,7 +3272,8 @@ struct SimulationConfig {
             "bearing_damping_x", "bearing_damping_y", "bearing_damping_z",
             "external_load_x", "external_load_y", "external_load_z",
             "load_model", "load_magnitude", "load_rotation_start_deg", "load_rotation_speed",
-            "load_table_file", "load_table_abscissa", "load_table_format", "load_frequency",
+            "load_table_file", "load_table_abscissa", "load_table_format", "load_table_applies_to",
+            "load_frequency",
             "load_phase_offset_deg", "load_table_angle_offset_deg", "load_table_scale",
             "motion_coupling", "motion_coupling_tolerance", "motion_coupling_position_tolerance",
             "motion_coupling_max_iters",

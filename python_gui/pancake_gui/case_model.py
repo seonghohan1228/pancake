@@ -79,6 +79,13 @@ class LoadFormat(enum.Enum):
     Components = enum.auto()
 
 
+class LoadTableBody(enum.Enum):
+    """Body a load table describes (load_table_applies_to). The solver moves the
+    bearing: Bearing rows are applied as written, Shaft rows reversed."""
+    Bearing = enum.auto()
+    Shaft = enum.auto()
+
+
 def mesh_level_cells(level: MeshLevel) -> tuple[int, int]:
     """(n_theta, n_z) cells of a mesh level; Custom returns (0, 0)."""
     return {
@@ -118,6 +125,7 @@ class LoadTableInput:
     file: Path | None = None
     abscissa: LoadAbscissa = LoadAbscissa.CrankAngle
     format: LoadFormat = LoadFormat.MagnitudeDirection
+    applies_to: LoadTableBody = LoadTableBody.Bearing
     frequency_hz: float = 0.0     # crank-angle tables: cycles per second
     phase_offset_deg: float = 0.0
     scale: float = 1.0
@@ -635,6 +643,7 @@ def _write_motion(m: CaseModel, base: SimulationConfig, new_case: bool, cfg: Sim
         cfg.set_path("load_table_file", table.file)
     cfg.set("load_table_abscissa", "PHASE_DEG" if table.abscissa == LoadAbscissa.CrankAngle else "TIME_S")
     cfg.set("load_table_format", "POLAR" if table.format == LoadFormat.MagnitudeDirection else "CARTESIAN")
+    cfg.set("load_table_applies_to", "SHAFT" if table.applies_to == LoadTableBody.Shaft else "BEARING")
     cfg.set_float("load_frequency", table.frequency_hz)
     cfg.set_float("load_phase_offset_deg", table.phase_offset_deg)
     cfg.set_float("load_table_scale", table.scale)
@@ -921,6 +930,8 @@ def from_config(cfg: SimulationConfig, meta: GuiMeta, pair: FluidPair | None,
                                  else LoadAbscissa.Time)
         m.load_table.format = (LoadFormat.MagnitudeDirection if cfg.get("load_table_format") == "POLAR"
                                else LoadFormat.Components)
+        m.load_table.applies_to = (LoadTableBody.Shaft if cfg.get("load_table_applies_to") == "SHAFT"
+                                   else LoadTableBody.Bearing)
         m.load_table.frequency_hz = f("load_frequency")
         m.load_table.phase_offset_deg = f("load_phase_offset_deg")
         m.load_table.scale = f("load_table_scale")

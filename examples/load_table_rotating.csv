@@ -1,5 +1,6 @@
 # SYNTHETIC EXAMPLE ONLY, NOT FOR DESIGN. Synthetic rotating load: 1800 + 400 sin(2 phi) N,
-# direction 270 + phi deg (fixed frame, turns once per revolution).
+# direction 270 + phi deg (fixed frame, turns once per revolution) of the load on the BEARING;
+# the shaft carries the opposite load (90 + phi deg). Case key: load_table_applies_to = BEARING
 # Columns: crank angle [deg], magnitude [N], direction [deg]
 crank_angle_deg,load_N,direction_deg
 0,1800.000,270.0

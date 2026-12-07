@@ -102,7 +102,8 @@ void GuiApp::draw_mesh_view(ImVec2 size) {
         }
         sum_x *= case_.load_table.scale;
         sum_y *= case_.load_table.scale;
-        if (std::hypot(sum_x, sum_y) > 0.0) hmin_deg = std::atan2(sum_y, sum_x) / kDeg + 180.0;
+        const double to_shaft = case_.load_table.applies_to == gui::LoadTableBody::Shaft ? 0.0 : 180.0;
+        if (std::hypot(sum_x, sum_y) > 0.0) hmin_deg = std::atan2(sum_y, sum_x) / kDeg + to_shaft;
     }
     if (case_.analysis == gui::AnalysisType::Steady && case_.position == gui::ShaftPosition::Fixed)
         hmin_deg = case_.fixed_attitude_deg;

@@ -19,9 +19,9 @@ n_theta_global = 180
 n_z_global = 48
 
 # Time
-end_t = 0.040000000000000001
+end_t = 0.16
 dt = 2.7777777777777779e-05
-write_interval = 0.00055555555555555556
+write_interval = 0.0022222222222222222
 # solution_mode options: TRANSIENT, STEADY_STATE
 solution_mode = TRANSIENT
 # Field solves are backward-Euler; only bearing motion has a selectable integrator.
@@ -174,18 +174,21 @@ solution_table_clamp = true
 kinematic_viscosity_log_interpolation = true
 density_table_file = 
 
+# Start: shaft position and velocity at the end of an earlier 4-revolution run
+# (a rotating load has no steady balance to start from). 8 revolutions: the film
+# content settles slowly; compare the last two revolutions in motion.csv.
 # Bearing Motion
 # motion_model options: STATIC, MOVING_BEARING, STEADY_EQUILIBRIUM
 motion_model = MOVING_BEARING
 steady_force_tolerance = 0.001
 steady_position_step_limit = 0.050000000000000003
 steady_position_fd_step = 0.001
-bearing_initial_from_attitude = true
-bearing_initial_x = 0
-bearing_initial_y = 0
+bearing_initial_from_attitude = false
+bearing_initial_x = -3.9747025116e-06
+bearing_initial_y = -1.34055024316e-05
 bearing_initial_z = 0
-bearing_initial_vx = 0
-bearing_initial_vy = 0
+bearing_initial_vx = 0.00329310887287
+bearing_initial_vy = -0.00149789505299
 bearing_initial_vz = 0
 bearing_mass = 0.5
 bearing_stiffness_x = 0
@@ -207,6 +210,9 @@ load_table_file = load_table_rotating.csv
 load_table_abscissa = PHASE_DEG
 # load_table_format options: POLAR (magnitude, angle_deg), CARTESIAN (x, y)
 load_table_format = POLAR
+# load_table_applies_to options: BEARING (rows = load on the bearing),
+#   SHAFT (rows = load on the shaft; applied reversed to the bearing)
+load_table_applies_to = BEARING
 load_frequency = 50
 load_phase_offset_deg = 0
 load_table_angle_offset_deg = 0

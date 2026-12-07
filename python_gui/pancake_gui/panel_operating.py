@@ -12,7 +12,7 @@ from pathlib import Path
 import dearpygui.dearpygui as dpg
 
 from . import theme, ui_widgets as ui, win_util
-from .case_model import AnalysisType, LoadAbscissa, LoadFormat, ShaftPosition
+from .case_model import AnalysisType, LoadAbscissa, LoadFormat, LoadTableBody, ShaftPosition
 from .case_status import Node
 from .ui_widgets import CaseField, Option
 from .units import UnitFamily
@@ -121,9 +121,18 @@ class OperatingPanel:
         self.load_format = form.combo(
             "Load format", "How the load columns are given.",
             [Option(LoadFormat.MagnitudeDirection, "Magnitude and direction",
-                    "Columns: magnitude [N] and direction [deg] of the load on the shaft, fixed frame."),
+                    "Columns: magnitude [N] and direction [deg] of the load, fixed frame."),
              Option(LoadFormat.Components, "x and y components", "Columns: Fx and Fy [N], fixed frame.")],
             fmt.get, fmt.set, changed)
+        applies_to = CaseField(app, "load_table.applies_to")
+        self.applies_to = form.combo(
+            "Table gives the load on",
+            "Which body the table's load acts on. The other body carries the opposite load.",
+            [Option(LoadTableBody.Bearing, "Bearing",
+                    "The rows are the load on the bearing (e.g. the orbiting-scroll bearing load). The shaft "
+                    "carries the opposite load. Tables written for pancake before December 2026 are of this kind."),
+             Option(LoadTableBody.Shaft, "Shaft", "The rows are the load on the shaft (journal).")],
+            applies_to.get, applies_to.set, changed)
         frequency = CaseField(app, "load_table.frequency_hz")
         self.frequency = PlainNumber(form, "Cycle frequency",
                                      "Load cycles per second for a crank-angle table (usually the shaft speed in Hz).",
@@ -150,7 +159,7 @@ class OperatingPanel:
         self.revolutions = PlainNumber(form, "Revolutions",
                                        "Shaft revolutions to simulate. Typical: 3 (the last one is periodic).",
                                        revolutions.get, revolutions.set, "rev", changed, "%.4g")
-        self.transient_rows = [self.file_row, self.abscissa, self.load_format, self.frequency, self.phase, self.scale,
+        self.transient_rows = [self.file_row, self.abscissa, self.load_format, self.applies_to, self.frequency, self.phase, self.scale,
                                self.plot_row, self.moving_mass, self.revolutions]
 
     # Callbacks -------------------------------------------------------------------

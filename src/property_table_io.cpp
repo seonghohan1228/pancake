@@ -193,7 +193,8 @@ void load_solution_table_csv(const std::filesystem::path& path, PropertyCurveTab
     std::string line;
     std::size_t line_number = 1;
     try {
-        if (!file || !std::getline(file, line)) throw std::runtime_error("cannot read table");
+        if (!file) throw std::runtime_error("cannot open the file");
+        if (!std::getline(file, line)) throw std::runtime_error("the file is empty");
         auto header = split_csv(strip_bom_and_cr(line));
         const auto column = [&](const char* name) {
             for (std::size_t i = 0; i < header.size(); ++i)

@@ -105,7 +105,9 @@ void test_manifest_matches_parser() {
         else if (key == "load_table_abscissa") cfg.load_from_text(key + " = PHASE_DEG\n");
         else if (key == "load_table_format") cfg.load_from_text(key + " = POLAR\n");
         else cfg.load_from_text(key + (key == "dissolved_gas_species" ? " = AIR\n" : " = 1\n"));
-        check(cfg.parse_errors.empty(),
+        // "1" is not a valid value of an option key (those reject it by name);
+        // what matters here is that no key of the manifest is unknown.
+        check(!mentions(cfg.parse_errors, "unrecognized config key"),
               "known_config_keys() lists '" + key + "' but the parser rejects it");
     }
 }
@@ -134,17 +136,32 @@ void test_shipped_configs_parse() {
         // substitute. Replace them with a parseable number so the key names are
         // still policed -- the templates are exactly where the dropped
         // `cross_film_model` line lived.
+        // Option keys reject "1" by value, so a placeholder line only polices
+        // its key name: its value errors ("key: ...") are not counted.
+        std::vector<std::string> placeholder_keys;
         for (size_t open = text.find('{'); open != std::string::npos;
              open = text.find('{', open)) {
             const size_t close = text.find('}', open);
             if (close == std::string::npos) break;
+            const size_t line_start = text.rfind('\n', open) + 1;
+            const size_t equals = text.find('=', line_start);
+            if (equals != std::string::npos && equals < open) {
+                std::string key = text.substr(line_start, equals - line_start);
+                key.erase(key.find_last_not_of(" \t") + 1);
+                placeholder_keys.push_back(key + ": ");
+            }
             text.replace(open, close - open + 1, "1");
         }
         SimulationConfig cfg;
         cfg.load_from_text(text);
-        check(cfg.parse_errors.empty(),
-              path.string() + ": " +
-                  (cfg.parse_errors.empty() ? std::string() : cfg.parse_errors[0]));
+        std::vector<std::string> real_errors;
+        for (const std::string& error : cfg.parse_errors) {
+            const bool placeholder_value = std::any_of(placeholder_keys.begin(), placeholder_keys.end(),
+                [&](const std::string& prefix) { return error.rfind(prefix, 0) == 0; });
+            if (!placeholder_value) real_errors.push_back(error);
+        }
+        check(real_errors.empty(),
+              path.string() + ": " + (real_errors.empty() ? std::string() : real_errors[0]));
         ++checked;
     };
     // Shipped starting points at the root, then every validation-case config.
@@ -316,6 +333,68 @@ void test_fbns_equilibrium_with_dissolved_gas() {
 
 }  // namespace
 
+// LGE acceptance check, December 2026: misspelled option values and numbers
+// with units were accepted silently (STEADY_EQUILIBRUM ran as STATIC, R = 20mm
+// as 20 m). Every such value is now a parse error that names its key.
+void test_misspelled_values_are_errors() {
+    struct Case { const char* line; const char* key; const char* hint; };
+    const Case cases[] = {
+        {"motion_model = STEADY_EQUILIBRUM\n", "motion_model", "STEADY_EQUILIBRIUM"},
+        {"temperature_model = ENERGY_EQAUTION\n", "temperature_model", "ENERGY_EQUATION"},
+        {"cavitation_model = FBSN\n", "cavitation_model", "FBNS"},
+        {"cavitation_threshold = LOCAL_PSTA\n", "cavitation_threshold", "LOCAL_PSAT"},
+        {"solution_mode = STEADY_SATE\n", "solution_mode", "STEADY_STATE"},
+        {"density_model = LINEAR_TEMP\n", "density_model", "LINEAR_TEMPERATURE"},
+        {"liquid_viscosity_model = KINEMATIC_TABEL\n", "liquid_viscosity_model", "KINEMATIC_TABLE"},
+        {"cavitated_film_model = HOMOGENEOUS\n", "cavitated_film_model", "FULL_FILM"},
+        {"output_write_flat = ture\n", "output_write_flat", "true"},
+        {"solution_table_clamp = yes\n", "solution_table_clamp", "true"},
+        {"load_table_applies_to = CRANK\n", "load_table_applies_to", "SHAFT"},
+        {"R = 20mm\n", "R", "without units"},
+        {"R = 0.02x\n", "R", "not a number"},
+        {"L = 0,025\n", "L", "not a number"},
+        {"c = \n", "", ""},  // an empty value keeps the default (unchanged behaviour)
+        {"n_theta_global = 360.5\n", "n_theta_global", "whole number"},
+    };
+    for (const Case& c : cases) {
+        SimulationConfig cfg;
+        cfg.load_from_text(c.line);
+        if (std::string(c.key).empty()) {
+            check(cfg.parse_errors.empty(), std::string("no error expected for: ") + c.line);
+            continue;
+        }
+        check(cfg.parse_errors.size() == 1, std::string("one parse error expected for: ") + c.line);
+        check(mentions(cfg.parse_errors, std::string(c.key) + ": "),
+              std::string("the error must name the key: ") + c.line);
+        check(mentions(cfg.parse_errors, c.hint),
+              std::string("the error must list the allowed values or say why: ") + c.line);
+        std::vector<std::string> errors, warnings;
+        cfg.validate(errors, warnings);
+        check(!errors.empty(), std::string("validate() must fail for: ") + c.line);
+    }
+
+    // Accepted spellings: canonical names, documented aliases, lower case for
+    // the normalised keys, booleans in every documented form.
+    SimulationConfig ok;
+    ok.load_from_text("motion_model = steady_equilibrium\ntemperature_model = ENERGY\n"
+                      "solution_mode = STEADY\nmixture_viscosity_model = KRIEGER_DOUGHERTY\n"
+                      "output_write_flat = TRUE\nsolution_table_clamp = 0\nR = 2e-2\nL = .02 \n"
+                      "n_theta_global = 360\nload_table_applies_to = shaft\n");
+    check(ok.parse_errors.empty(), "documented spellings must still parse");
+    check(ok.motion_model == MotionModel::STEADY_EQUILIBRIUM, "lower-case option values are normalised");
+    check(ok.temperature_model == TemperatureModel::ENERGY_EQUATION, "ENERGY stays an alias");
+    check(ok.load_table_applies_to == LoadTableAppliesTo::SHAFT, "load_table_applies_to = SHAFT");
+    check(ok.R == 0.02 && ok.L == 0.02, "plain numbers parse");
+
+    SimulationConfig defaults;
+    check(defaults.load_table_applies_to == LoadTableAppliesTo::BEARING,
+          "a load table describes the bearing unless the case says otherwise");
+    SimulationConfig round;
+    round.load_from_text(ok.to_config_text());
+    check(round.parse_errors.empty() && round.load_table_applies_to == LoadTableAppliesTo::SHAFT,
+          "load_table_applies_to must survive to_config_text()");
+}
+
 int main(int argc, char** argv) {
     PetscInitialize(&argc, &argv, nullptr, nullptr);
     int rank = 0;
@@ -332,6 +411,7 @@ int main(int argc, char** argv) {
     test_writer_covers_every_value_key();
     test_steady_coupling_keys_round_trip();
     test_fbns_equilibrium_with_dissolved_gas();
+    test_misspelled_values_are_errors();
 
     if (rank == 0) std::cout << "PASS: test_config_keys\n";
     PetscFinalize();

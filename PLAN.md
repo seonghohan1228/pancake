@@ -280,6 +280,18 @@ Plan: `docs/GUI_LGE_PLAN.md` (approved 2026-11-26, D1-D8 as recommended).
   (`--print-config`, `--check`); 40 pytest checks; screenshots match the C++ GUI.
 - [x] Both GUIs: a relative `--open` path runs (2026-12-03, `open-path`).
 - [ ] Python GUI: draggable re-docking and per-option combo tooltips (Dear PyGui limits).
+- [x] LGE acceptance fixes (2026-12-07, `lge-release-fixes`): unknown enum values and
+  numbers with units are parse errors (closes the X4 `HOMOGENEOUS` item above); Unicode
+  case paths; GUI `--run` exit codes; version string; `load_table_applies_to`;
+  `motion.csv` `attitude_to_load_deg`; transient examples run 3 revolutions.
+- [ ] Solver-side out-of-table warning during a run (the GUI flags the operating state
+  before the run and in `gui_key_results.json`; a thermal run can leave the table later).
+- [x] Release licensing, ParMETIS: release solver built against PETSc without ParMETIS
+  (2026-12-07, `C:\Dev\petsc-3.25.1-noparmetis`).
+- [ ] Release licensing, open: libquadmath (LGPL-2.1, via static OpenBLAS) for LGE legal;
+  pancake's own licence text for the LGE delivery (placeholder shipped).
+- [ ] Manual slide 11: retake the Operating conditions screenshot with the new
+  "Table gives the load on" field.
 
 ### Storage layout and run-data hygiene (`storage-layout`, 2026-11-13)
 

@@ -2,6 +2,7 @@
 // solver launch and progress, key results parsed off the UI thread, results
 // loading, and the scripted --run mode.
 
+#include "pancake_version.hpp"
 #include "gui_app.hpp"
 
 #include "config_text_patch.hpp"
@@ -52,6 +53,8 @@ void GuiApp::advance_scripted_run() {
     if (scripted_run_state_ == 1) {
         if (!ready_to_run()) {
             log_.push_back({"--run: the case is not ready to run.", IM_COL32(185, 35, 35, 255)});
+            scripted_exit_code = 1;
+            scripted_message = "--run: the case is not ready to run (a red Workflow step; open it in the GUI).";
             scripted_run_state_ = 3;
             wants_exit = startup_screenshots.empty();
             return;
@@ -61,8 +64,36 @@ void GuiApp::advance_scripted_run() {
         return;
     }
     if (runner_.running() || !queue_.empty() || active_job_ || !result_tasks_.empty()) return;
-    for (const RunRecord& record : records_)
-        write_key_results_json(record, record.job.output_dir / "gui_key_results.json");
+    if (records_.empty()) {
+        scripted_exit_code = 1;
+        scripted_message = "--run: no run was started.";
+    }
+    for (const RunRecord& record : records_) {
+        // A failed run may stop before it creates its folder; the JSON still records why.
+        std::error_code ec;
+        fs::create_directories(record.job.output_dir, ec);
+        const fs::path json = record.job.output_dir / "gui_key_results.json";
+        const bool written = write_key_results_json(record, json);
+        int code = 0;
+        std::string why;
+        if (record.outcome != SolverState::Finished) {
+            code = record.exit_code != 0 ? record.exit_code : 1;
+            why = "the solver stopped (exit " + std::to_string(record.exit_code) + "); see the solver log";
+        } else if (!record.converged) {
+            code = 4;
+            why = "the run did not converge";
+        } else if (!record.results_ready) {
+            code = 1;
+            why = "no results could be read: " + record.results_error;
+        } else if (!written) {
+            code = 1;
+            why = "cannot write " + winutil::path_to_utf8(json);
+        }
+        if (code != 0 && scripted_exit_code == 0) {
+            scripted_exit_code = code;
+            scripted_message = "--run: " + why + ".";
+        }
+    }
     scripted_run_state_ = 3;
     if (!startup_screenshots.empty()) {
         screenshot_dir_ = startup_screenshots;
@@ -89,7 +120,11 @@ bool GuiApp::write_key_results_json(const RunRecord& record, const fs::path& fil
         << "  \"outcome\": \"" << to_string(record.outcome) << "\"," << nl
         << "  \"converged\": " << (record.converged ? "true" : "false") << "," << nl
         << "  \"results_ready\": " << (record.results_ready ? "true" : "false") << "," << nl
-        << "  \"duration_s\": " << record.duration_s << "," << nl;
+        << "  \"duration_s\": " << record.duration_s << "," << nl
+        << "  \"solver_exit_code\": " << record.exit_code << "," << nl
+        << "  \"solver_version\": \"" << record.solver_version << "\"," << nl
+        << "  \"gui_version\": \"" << pancake_version::version_line() << "\"," << nl
+        << "  \"fluid_in_table_range\": " << (estimates_.fluid_in_range ? "true" : "false") << "," << nl;
     number("h_min_m", r.h_min);
     number("eccentricity_ratio", r.eccentricity_ratio);
     number("attitude_deg", r.attitude_deg);
@@ -191,8 +226,8 @@ bool GuiApp::two_step_cases(gui::CaseModel& step1, gui::CaseModel& step2, std::s
             reason = "the load table cannot be read";
             return false;
         }
-        // Mean load vector of the table. The table holds the load on the moving
-        // bearing (as the solver reads it); the shaft load is the opposite.
+        // Mean load vector of the table. A table of bearing loads (as the solver
+        // reads it) puts the opposite load on the shaft.
         double sx = 0.0, sy = 0.0;
         for (const LoadRow& row : load_rows_) {
             if (case_.load_table.format == gui::LoadFormat::MagnitudeDirection) {
@@ -206,7 +241,9 @@ bool GuiApp::two_step_cases(gui::CaseModel& step1, gui::CaseModel& step2, std::s
         sx *= case_.load_table.scale / static_cast<double>(load_rows_.size());
         sy *= case_.load_table.scale / static_cast<double>(load_rows_.size());
         step1.load = std::hypot(sx, sy);
-        step1.load_direction_deg = std::fmod(std::atan2(-sy, -sx) * 180.0 / kPi + 360.0, 360.0);
+        const double to_shaft = case_.load_table.applies_to == gui::LoadTableBody::Shaft ? 1.0 : -1.0;
+        step1.load_direction_deg =
+            std::fmod(std::atan2(to_shaft * sy, to_shaft * sx) * 180.0 / kPi + 360.0, 360.0);
     }
     if (!(step1.load > 0.0)) {
         reason = "the mean load is zero";
@@ -417,6 +454,12 @@ void GuiApp::on_job_finished(SolverState outcome) {
     record.duration_s = progress_.elapsed_s;
     record.started_at = active_started_at_;
     record.command = command_line_for(record.job.config_file, record.job.cores);
+    for (auto it = log_.rbegin(); it != log_.rend(); ++it) {
+        if (it->text.rfind("pancake ", 0) == 0 && it->text.find("(source ") != std::string::npos) {
+            record.solver_version = it->text;
+            break;
+        }
+    }
     record.converged = outcome == SolverState::Finished &&
                        (diagnostics_.empty() || diagnostics_.back().converged);
     records_.push_back(record);

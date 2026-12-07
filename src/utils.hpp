@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdlib>
 #include <iostream>
 #include <mpi.h>
 #include <string>
@@ -11,6 +12,7 @@ namespace Utils {
     enum class Color { RESET, RED, GREEN, YELLOW, BLUE, CYAN, MAGENTA };
 
     inline std::string get_code(Color c) {
+        if (std::getenv("NO_COLOR") != nullptr) return {};  // https://no-color.org
         switch(c) {
             case Color::RED: return "\033[31m";
             case Color::GREEN: return "\033[32m";

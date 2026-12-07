@@ -158,8 +158,15 @@ void GuiApp::draw_operating_panel() {
     changed |= ui::form_combo<gui::LoadFormat>(
         "Load format", "How the load columns are given.", "op.load_format", case_.load_table.format,
         {{gui::LoadFormat::MagnitudeDirection, "Magnitude and direction",
-          "Columns: magnitude [N] and direction [deg] of the load on the shaft, fixed frame."},
+          "Columns: magnitude [N] and direction [deg] of the load, fixed frame."},
          {gui::LoadFormat::Components, "x and y components", "Columns: Fx and Fy [N], fixed frame."}});
+    changed |= ui::form_combo<gui::LoadTableBody>(
+        "Table gives the load on", "Which body the table's load acts on. The other body carries the opposite load.",
+        "op.load_applies_to", case_.load_table.applies_to,
+        {{gui::LoadTableBody::Bearing, "Bearing",
+          "The rows are the load on the bearing (e.g. the orbiting-scroll bearing load). The shaft carries the "
+          "opposite load. Tables written for pancake before December 2026 are of this kind."},
+         {gui::LoadTableBody::Shaft, "Shaft", "The rows are the load on the shaft (journal)."}});
     ImGui::BeginDisabled(case_.load_table.abscissa != gui::LoadAbscissa::CrankAngle);
     changed |= plain_number("Cycle frequency",
                             "Load cycles per second for a crank-angle table (usually the shaft speed in Hz).",

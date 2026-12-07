@@ -183,8 +183,10 @@ std::vector<LoadTableRow> read_load_table(const std::filesystem::path& path,
             x = v[1];
             y = v[2];
         }
-        x *= cfg.load_table_scale;
-        y *= cfg.load_table_scale;
+        // The solver moves the bearing: a table of loads on the shaft is reversed.
+        const double sign = cfg.load_table_applies_to == LoadTableAppliesTo::SHAFT ? -1.0 : 1.0;
+        x *= sign * cfg.load_table_scale;
+        y *= sign * cfg.load_table_scale;
         rows.push_back({v[0], x * std::cos(offset) - y * std::sin(offset),
                         x * std::sin(offset) + y * std::cos(offset)});
         if (!std::isfinite(v[0]) || !std::isfinite(rows.back().load_x) || !std::isfinite(rows.back().load_y)) {

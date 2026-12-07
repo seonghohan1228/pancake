@@ -310,14 +310,14 @@ void write_vector_groups(std::ofstream& file, const Mesh& mesh, Fields& fields,
 void update_pvd(double time, int step, const SimulationConfig& cfg) {
     // We rewrite the footer every time to keep the XML valid
     // This is slightly less efficient than keeping it open but allows live viewing.
-    std::ofstream file(cfg.output_dir + "/results.pvd", std::ios::in | std::ios::out | std::ios::ate);
+    std::ofstream file(fs::path(cfg.output_dir) / "results.pvd", std::ios::in | std::ios::out | std::ios::ate);
     
     // Move back before the closing tags
     // <Collection> (13) + </Collection> (14) + </VTKFile> (11) + newlines
     // Easier approach: Just keep the file valid by closing it every time.
     
     // Read the whole file except the last two lines
-    std::ifstream infile(cfg.output_dir + "/results.pvd");
+    std::ifstream infile(fs::path(cfg.output_dir) / "results.pvd");
     std::vector<std::string> lines;
     std::string line;
     while (std::getline(infile, line)) {
@@ -328,7 +328,7 @@ void update_pvd(double time, int step, const SimulationConfig& cfg) {
     }
     infile.close();
 
-    std::ofstream outfile(cfg.output_dir + "/results.pvd");
+    std::ofstream outfile(fs::path(cfg.output_dir) / "results.pvd");
     for (const auto& l : lines) outfile << l << "\n";
     
     outfile << "    <DataSet timestep=\"" << time << "\" group=\"\" part=\"0\" "
@@ -338,7 +338,7 @@ void update_pvd(double time, int step, const SimulationConfig& cfg) {
 }
 
 void update_flat_pvd(double time, int step, const SimulationConfig& cfg) {
-    std::string path = cfg.output_dir + "/flat/results.pvd";
+    const fs::path path = fs::path(cfg.output_dir) / "flat" / "results.pvd";
     std::ifstream infile(path);
     std::vector<std::string> lines;
     std::string line;
@@ -362,7 +362,7 @@ void write_flat_vts(int step, const Mesh& mesh, Fields& fields, const Simulation
     std::stringstream ss;
     ss << cfg.output_dir << "/flat/processor" << mesh.rank << "/" << cfg.filename_prefix << "_" << step << "_" << mesh.rank << ".vts";
 
-    std::ofstream file(ss.str());
+    std::ofstream file(fs::path(ss.str()));
     file.precision(17);
     file << "<?xml version=\"1.0\"?>\n"
          << "<VTKFile type=\"StructuredGrid\" version=\"0.1\" byte_order=\"LittleEndian\">\n"
@@ -420,7 +420,7 @@ void write_flat_vts(int step, const Mesh& mesh, Fields& fields, const Simulation
 void write_flat_pvts(int step, int total_ranks, Fields& fields, const SimulationConfig& cfg) {
     std::stringstream ss;
     ss << cfg.output_dir << "/flat/" << cfg.filename_prefix << "_" << step << ".pvts";
-    std::string path = ss.str();
+    const fs::path path(ss.str());
     std::ofstream file(path);
     file.precision(17);
     const bool write_velocity = cfg.output_field_enabled("velocity") &&
@@ -471,7 +471,7 @@ void write_vts(int step, const Mesh& mesh, Fields& fields, const SimulationConfi
     ss << cfg.output_dir << "/processor" << mesh.rank << "/" << cfg.filename_prefix << "_" << step << "_" << mesh.rank << ".vts";
 
     // Headers
-    std::ofstream file(ss.str());
+    std::ofstream file(fs::path(ss.str()));
     file.precision(17);
     file << "<?xml version=\"1.0\"?>\n"
          << "<VTKFile type=\"StructuredGrid\" version=\"0.1\" byte_order=\"LittleEndian\">\n"
@@ -543,7 +543,7 @@ void write_pvts(int step, int total_ranks, Fields& fields, const SimulationConfi
     std::stringstream ss;
     ss << cfg.output_dir << "/" << cfg.filename_prefix << "_" << step << ".pvts";
 
-    std::ofstream file(ss.str());
+    std::ofstream file(fs::path(ss.str()));
     file.precision(17);
     const bool write_velocity = cfg.output_field_enabled("velocity") &&
         fields.has("velocity_theta") && fields.has("velocity_z");

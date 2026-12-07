@@ -215,7 +215,9 @@ def main(argv: list[str] | None = None) -> int:
             pass
     if temp_dir is not None:
         shutil.rmtree(temp_dir, ignore_errors=True)
-    return 0
+    if app.scripted_message:
+        print("pancake_gui " + app.scripted_message, file=sys.stderr)
+    return app.scripted_exit_code if app.startup_run else 0
 
 
 if __name__ == "__main__":

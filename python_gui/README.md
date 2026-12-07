@@ -78,7 +78,7 @@ Python), which also apply when you change the code.
 ```powershell
 python -m pip install pytest
 cd python_gui
-python -m pytest tests -q
+python -m pytest tests -q   # tests/ is in the source package, not the release folder
 ```
 
 The tests cover the case model (the C++ `test_gui_case_model` cases, plus a

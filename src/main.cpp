@@ -6,10 +6,12 @@
 #include <iomanip>
 #include <iostream>
 #include <filesystem>
+#include <cmath>
 #include <limits>
 #include <sstream>
 #include <vector>
 
+#include "command_line.hpp"
 #include "full_film.hpp"
 #include "communicator.hpp"
 #include "config.hpp"
@@ -34,6 +36,7 @@
 #include "reynolds.hpp"
 #include "resolved_cross_film.hpp"
 #include "utils.hpp"
+#include "pancake_version.hpp"
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -207,9 +210,20 @@ void append_motion_csv(const fs::path& path, bool header, double t, int step,
             out << "time_s,step,load_phase_deg,load_x_N,load_y_N,bearing_x_m,bearing_y_m,"
                    "bearing_vx_m_s,bearing_vy_m_s,eccentricity_ratio,attitude_angle_deg,"
                    "h_min_m,h_min_theta_deg,friction_torque_Nm,p_max_Pa,cavitated_fraction,"
-                   "fluid_force_x_N,fluid_force_y_N,coupling_solves,coupling_residual,coupling_correction\n";
+                   "fluid_force_x_N,fluid_force_y_N,coupling_solves,coupling_residual,coupling_correction,"
+                   "attitude_to_load_deg\n";
         }
         const JournalMotion::Vector3 load = JournalMotion::external_load(cfg, t);
+        // attitude_angle_deg is the fixed-frame angle of the line of centres;
+        // attitude_to_load_deg is phi of the key results: the angle between the
+        // load on the shaft (-load, the solver load acts on the bearing) and the
+        // shaft displacement relative to the bearing (-state).
+        double attitude_to_load = std::numeric_limits<double>::quiet_NaN();
+        if (std::hypot(load.x, load.y) > 0.0 && std::hypot(state.x, state.y) > 0.0) {
+            const double shaft_dir = std::atan2(-state.y, -state.x);
+            const double load_dir = std::atan2(-load.y, -load.x);
+            attitude_to_load = std::abs(std::remainder(shaft_dir - load_dir, 2.0 * M_PI)) * 180.0 / M_PI;
+        }
         out << std::setprecision(12) << t << ',' << step << ',' << JournalMotion::load_phase_deg(cfg, t)
             << ',' << load.x << ',' << load.y << ',' << state.x << ',' << state.y
             << ',' << state.vx << ',' << state.vy
@@ -219,12 +233,46 @@ void append_motion_csv(const fs::path& path, bool header, double t, int step,
             << ',' << forces.friction_torque << ',' << global_max
             << ',' << global_cavity / (static_cast<double>(mesh.n_theta_global) * mesh.n_z_global)
             << ',' << forces.fluid_x << ',' << forces.fluid_y
-            << ',' << coupling_solves << ',' << coupling_residual << ',' << coupling_correction << '\n';
+            << ',' << coupling_solves << ',' << coupling_residual << ',' << coupling_correction
+            << ',' << attitude_to_load << '\n';
         failed = !out;
     }
     MPI_Bcast(&failed, 1, MPI_INT, 0, MPI_COMM_WORLD);
     if (failed) throw std::runtime_error("Cannot write " + path.string());
 }
+}
+
+/// Loads the tables a case names and validates it. Errors in the tables come
+/// with their file name; an exception from validate() becomes an error line.
+void check_case(SimulationConfig& cfg, std::vector<std::string>& errors,
+                std::vector<std::string>& warnings) {
+    std::vector<std::string> table_errors;
+    FluidProperties::load_config_property_tables(cfg, table_errors);
+    JournalMotion::load_config_load_table(cfg, table_errors);
+    try {
+        cfg.validate(errors, warnings);
+    } catch (const std::exception& ex) {
+        // With a table missing, validate() only repeats it without the file name.
+        if (table_errors.empty()) errors.push_back(ex.what());
+    }
+    errors.insert(errors.end(), table_errors.begin(), table_errors.end());
+}
+
+/// Usage text of `pancake --help`.
+void print_usage() {
+    std::cout <<
+        pancake_version::version_line() << "\n"
+        "Journal bearing film solver (Reynolds equation, mass-conserving cavitation).\n\n"
+        "Usage:\n"
+        "  pancake.exe -c <case.txt>                    run a case on one core\n"
+        "  mpiexec -n <cores> pancake.exe -c <case.txt>  run a case on several cores\n"
+        "  pancake.exe -c <case.txt> --check            check the case and its tables\n"
+        "  pancake.exe -c <case.txt> --print-config     print every key with its value\n"
+        "  pancake.exe --version                        print the version\n\n"
+        "Without -c the solver reads config.txt next to pancake.exe.\n"
+        "Results go to the case's output_dir, relative to the folder the solver is started in.\n"
+        "Exit codes: 0 finished, 1 invalid case, 3 results folder cannot be created,\n"
+        "            4 stopped unconverged. Other options are passed to PETSc.\n";
 }
 
 /// `--print-config`: writes the full config (defaults filled in) to stdout.
@@ -242,11 +290,7 @@ int run_config_tool(const fs::path& config_path, bool config_given, bool check_o
         }
         std::vector<std::string> errors;
         std::vector<std::string> warnings;
-        std::vector<std::string> table_errors;
-        FluidProperties::load_config_property_tables(cfg, table_errors);
-        JournalMotion::load_config_load_table(cfg, table_errors);
-        cfg.validate(errors, warnings);
-        errors.insert(errors.end(), table_errors.begin(), table_errors.end());
+        check_case(cfg, errors, warnings);
         for (const auto& w : cfg.parse_warnings) std::cout << "warning: " << w << '\n';
         for (const auto& w : warnings) std::cout << "warning: " << w << '\n';
         for (const auto& e : errors) std::cout << "error: " << e << '\n';
@@ -258,28 +302,45 @@ int run_config_tool(const fs::path& config_path, bool config_given, bool check_o
 }
 
 int main(int argc, char** argv) {
+    // UTF-8 arguments, so a case path may hold any character (e.g. Korean folders).
+    const std::vector<std::string> arguments = CommandLine::utf8_arguments(argc, argv);
     fs::path config_path = executable_directory(argc > 0 ? argv[0] : nullptr) / "config.txt";
     bool config_given = false;
     bool check_only = false;
     bool print_config = false;
     int petsc_argc = argc > 0 ? 1 : 0;
     for (int i = 1; i < argc; ++i) {
-        std::string arg = argv[i];
+        const std::string& arg = arguments[static_cast<std::size_t>(i)];
         if (arg == "-c" || arg == "--config") {
-            if (i + 1 < argc) {
-                config_path = argv[i + 1];
-                config_given = true;
-                i++;
+            if (i + 1 >= argc) {
+                std::cout << "error: " << arg << " needs a case file\n";
+                return 1;
             }
+            config_path = fs::path(arguments[static_cast<std::size_t>(i) + 1]);
+            config_given = true;
+            i++;
         } else if (arg == "--check") {
             check_only = true;
         } else if (arg == "--print-config") {
             print_config = true;
+        } else if (arg == "--version") {
+            std::cout << pancake_version::version_line() << '\n';
+            return 0;
+        } else if (arg == "-h" || arg == "--help") {
+            print_usage();
+            return 0;
         } else {
             argv[petsc_argc++] = argv[i];
         }
     }
     argc = petsc_argc;
+    if (config_given) {
+        std::error_code exists_error;
+        if (!fs::is_regular_file(config_path, exists_error)) {
+            std::cout << "error: cannot open case file '" << config_path.string() << "'\n";
+            return 1;
+        }
+    }
 
     // Front-end modes (Python GUI, scripts): no MPI, no output folder.
     if (check_only || print_config) return run_config_tool(config_path, config_given, check_only);
@@ -289,6 +350,7 @@ int main(int argc, char** argv) {
 
     SimulationConfig cfg;
 
+    Utils::log(pancake_version::version_line());
     cfg.load_from_file(config_path);
     Utils::log("Loaded configuration from: " + config_path.string());
     for (const auto& warning : cfg.parse_warnings) {
@@ -297,13 +359,9 @@ int main(int argc, char** argv) {
 
     std::vector<std::string> config_errors;
     std::vector<std::string> config_warnings;
-    // Load external 2-D PTSV property tables before validation so the saturation
-    // context sees them; validate() clears config_errors, so merge afterwards.
-    std::vector<std::string> table_errors;
-    FluidProperties::load_config_property_tables(cfg, table_errors);
-    JournalMotion::load_config_load_table(cfg, table_errors);
-    cfg.validate(config_errors, config_warnings);
-    config_errors.insert(config_errors.end(), table_errors.begin(), table_errors.end());
+    // Property and load tables load before validation, so the saturation
+    // context sees them.
+    check_case(cfg, config_errors, config_warnings);
     for (const auto& warning : config_warnings) {
         Utils::log("Config warning: " + warning, Utils::Color::YELLOW, 1);
     }

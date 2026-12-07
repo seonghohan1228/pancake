@@ -1,5 +1,6 @@
 # SYNTHETIC EXAMPLE ONLY, NOT FOR DESIGN. Synthetic cyclic load: 2000 + 800 sin(phi) + 300 sin(2 phi + 30 deg) N,
-# direction 90 deg (fixed frame). Columns: crank angle [deg], magnitude [N], direction [deg]
+# direction 90 deg (fixed frame) of the load on the BEARING: the shaft is pushed down (270 deg).
+# Columns: crank angle [deg], magnitude [N], direction [deg]. Case key: load_table_applies_to = BEARING
 crank_angle_deg,load_N,direction_deg
 0,2150.000,90
 2,2195.677,90

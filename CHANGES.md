@@ -1,5 +1,76 @@
 # Change Log
 
+## 2026-12-07 - LGE acceptance fixes: strict case parsing, Unicode paths, `--run` exit code, version, load-table body (`lge-release-fixes`)
+
+An independent acceptance check of the LGE release (2026-12-07) found these; each is
+fixed and covered by a test.
+
+- Strict case values. Every option key (`motion_model`, `temperature_model`,
+  `cavitation_model`, ... 40 keys) rejects an unknown value with
+  `<key>: unknown value '<v>'; allowed: ...`, and every number rejects trailing text
+  (`R = 20mm`, `0.02x`, `0,025`) and integers reject decimals. Before, a misspelled
+  value silently became the default: `motion_model = STEADY_EQUILIBRUM` ran as STATIC
+  and reported success with 6.3 kN film force against a 2 kN load; `R = 20mm` ran
+  as 20 m. `--check` and a run both stop with exit 1. All 435 case files of the
+  tree still parse (only `{placeholder}` templates do not, as before); one test-data
+  file had `cavitated_film_model = HOMOGENEOUS`, which had run as FULL_FILM and now
+  says so. Legacy aliases stay accepted (e.g. `ENERGY`, `ELROD_ADAMS`, `BUNSEN`).
+- Unicode paths. `pancake.exe` takes its arguments from the wide command line as
+  UTF-8 (`src/command_line.cpp`), so a case in a folder with Korean characters
+  checks and runs; before, an absolute Korean path ended in an uncaught
+  `filesystem_error` (exit 3) and both GUIs then produced nothing. VTK/PVD writers
+  open files through `std::filesystem::path`.
+- GUI `--run` exit code (both GUIs): 0 finished and converged, 1 failed or not
+  runnable, 4 not converged, plus one line on stderr naming the cause. The C++ GUI
+  writes `gui_key_results.json` with `"outcome": "failed"` also for a failed run.
+- Version. `pancake --version`, the first log line and `gui_key_results.json`
+  (`solver_version`, `gui_version`) carry `pancake 1.0.0 (source <sha256 of src/>,
+  git <commit>, built <date>)`. The source hash identifies builds from the source
+  package, which has no git history. `--help` prints the usage and exit codes.
+- Load tables: new key `load_table_applies_to = BEARING | SHAFT` (default BEARING,
+  the behaviour so far: the solver moves the bearing and applies the rows as
+  written). SHAFT reverses the rows. Both GUIs show the choice ("Table gives the
+  load on"); the tooltip that called the rows "the load on the shaft" was wrong for
+  BEARING tables. The compressor cases (`os_load_130hz.csv`, "load on the OS") are
+  BEARING tables and unchanged. The examples now name the key.
+- `motion.csv`: new last column `attitude_to_load_deg`, the attitude angle phi of
+  the key results (between the shaft load and the line of centres).
+  `attitude_angle_deg` stays the fixed-frame angle of the line of centres.
+- `gui_key_results.json`: `solver_exit_code`, `solver_version`, `gui_version`,
+  `fluid_in_table_range` (the GUI's table-range check of the operating state).
+- A missing fluid or load table is reported with its file name and exit 1 (was an
+  uncaught `std::domain_error`, exit 3). `NO_COLOR` turns off the solver's ANSI
+  colours in its log.
+- Release documents (source-package side, not in this repository's tree):
+  `THIRD_PARTY_NOTICES.txt` (every statically linked library, with texts),
+  `docs/LICENSING_NOTES.md` (internal: ParMETIS 4.0.3's licence forbids
+  redistribution without approval although pancake never calls it; libquadmath is
+  LGPL-2.1 and linked statically; decisions for LGE legal and the owner), a
+  `validation/` folder with the inputs of the presented checks (84 case files,
+  all pass `--check`; the 16 gas-transport cases said `cavitated_film_model =
+  HOMOGENEOUS`, an invalid value the presented runs ignored, and now say
+  FULL_FILM), an FW68D + R410A steady example with its key results, and fixes
+  to SUMMARY.md (viscosity ratio from the delivered table, load-balance
+  tolerance, grid statement, links).
+- Transient examples reach their cycle: `example_transient` starts from the steady
+  load balance at the mean load and runs 6 revolutions (last two agree within
+  0.7 %, phi 1.4 %); `example_rotating` starts from the shaft state at the end of
+  an earlier run and runs 8 (within 0.6-2.4 %). The cavitated film content is
+  the slow part: with 2 revolutions (before) h_min still changed by 2 um per
+  revolution. Field maps are written 4x less often (about 50 MB per revolution).
+- Release solver: PETSc 3.25.1 rebuilt from source without ParMETIS, hwloc and
+  Fortran (ParMETIS's licence does not allow redistribution; pancake never calls
+  it). The release `pancake.exe` has no ParMETIS code, passes CTest 74/74 and
+  gives the steady example in every printed digit. libgfortran/libquadmath stay
+  through the static OpenBLAS. Release folder: SHA256SUMS.txt, stripped debug
+  sections, licence placeholder (terms per the KAIST-LGE agreement, to confirm).
+- Tests: `test_config_keys` (misspelled values, units in numbers, accepted
+  spellings, round trip of the new key), `test_journal_motion` (SHAFT table),
+  `test_cli_paths` (case in a Korean folder: `--version`, `--help`, `--check`,
+  `--print-config`, missing case file, misspelled value, missing table, full run),
+  pytest mapping of the new key. CTest 74/74, pytest 40/40; both GUIs' `--run`
+  checked by hand on a passing and a failing case in a Korean folder.
+
 ## 2026-12-03 - Both GUIs: relative `--open` path runs (`open-path`)
 
 - `pancake_gui.exe` and the Python GUI make the `--open` path absolute, and pass an

@@ -212,6 +212,20 @@ LRESULT WINAPI wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
 
 }  // namespace
 
+/// Writes one line to the console or file the GUI was started from (scripted
+/// --run reports a failure there, besides its exit code).
+static void report_to_console(const std::string& utf8) {
+    HANDLE out = GetStdHandle(STD_ERROR_HANDLE);
+    if (out == nullptr || out == INVALID_HANDLE_VALUE) {
+        if (!AttachConsole(ATTACH_PARENT_PROCESS)) return;
+        out = CreateFileW(L"CONOUT$", GENERIC_WRITE, FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (out == INVALID_HANDLE_VALUE) return;
+    }
+    const std::string line = "pancake_gui " + utf8 + "\r\n";
+    DWORD written = 0;
+    WriteFile(out, line.data(), static_cast<DWORD>(line.size()), &written, nullptr);
+}
+
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show_command) {
     ImGui_ImplWin32_EnableDpiAwareness();  // manifest declares PMv2; this is the fallback
 
@@ -385,5 +399,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show_command) {
     destroy_device(platform);
     if (IsWindow(platform.hwnd)) DestroyWindow(platform.hwnd);
     UnregisterClassW(window_class.lpszClassName, instance);
-    return 0;
+    if (!app.scripted_message.empty()) report_to_console(app.scripted_message);
+    return app.startup_run ? app.scripted_exit_code : 0;
 }

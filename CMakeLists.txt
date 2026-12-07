@@ -30,6 +30,44 @@ configure_file(
     ${CMAKE_CURRENT_BINARY_DIR}/config.txt
     COPYONLY)
 
+# Release identity: `pancake --version`, the first log line and
+# gui_key_results.json carry it. The source id is a SHA-256 prefix over src/
+# (so the delivered source package, which has no .git, still identifies its
+# build), followed by the git commit when built from a checkout. Both are taken
+# at configure time: configure a fresh build directory for a release.
+set(PANCAKE_VERSION "1.0.0")
+if(NOT PANCAKE_SOURCE_ID)
+    file(GLOB_RECURSE PANCAKE_ID_FILES LIST_DIRECTORIES false
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/*.h
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/*.in)
+    list(SORT PANCAKE_ID_FILES)
+    set(PANCAKE_ID_TEXT "")
+    foreach(id_file IN LISTS PANCAKE_ID_FILES)
+        file(SHA256 ${id_file} id_hash)
+        file(RELATIVE_PATH id_name ${CMAKE_CURRENT_SOURCE_DIR} ${id_file})
+        string(APPEND PANCAKE_ID_TEXT "${id_name} ${id_hash}\n")
+    endforeach()
+    string(SHA256 PANCAKE_ID_SHA "${PANCAKE_ID_TEXT}")
+    string(SUBSTRING ${PANCAKE_ID_SHA} 0 12 PANCAKE_SOURCE_ID)
+    find_package(Git QUIET)
+    if(GIT_FOUND AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/.git)
+        execute_process(COMMAND ${GIT_EXECUTABLE} describe --always --dirty --abbrev=10
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+            OUTPUT_VARIABLE PANCAKE_GIT_DESCRIBE OUTPUT_STRIP_TRAILING_WHITESPACE
+            ERROR_QUIET RESULT_VARIABLE PANCAKE_GIT_RESULT)
+        if(PANCAKE_GIT_RESULT EQUAL 0 AND PANCAKE_GIT_DESCRIBE)
+            string(APPEND PANCAKE_SOURCE_ID ", git ${PANCAKE_GIT_DESCRIBE}")
+        endif()
+    endif()
+endif()
+string(TIMESTAMP PANCAKE_BUILD_DATE "%Y-%m-%d" UTC)
+set(PANCAKE_VERSION_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated_version)
+configure_file(${CMAKE_CURRENT_SOURCE_DIR}/src/version.hpp.in
+    ${PANCAKE_VERSION_DIR}/pancake_version.hpp @ONLY)
+message(STATUS "pancake ${PANCAKE_VERSION} (source ${PANCAKE_SOURCE_ID}, built ${PANCAKE_BUILD_DATE})")
+
 set(PANCAKE_CASE_CONFIGS
     config_r410a_fw68d.txt
     config_r290_pz68.txt
@@ -190,6 +228,7 @@ if(PANCAKE_BUILD_SOLVER)
     message(STATUS "MPI C++ Compiler: ${MPI_CXX_COMPILER}")
 
     set(PANCAKE_CORE_SOURCES
+        src/command_line.cpp
         src/coupled_cavitation.cpp
         src/r410a.cpp
         src/bush_conduction.cpp
@@ -216,8 +255,12 @@ if(PANCAKE_BUILD_SOLVER)
     add_library(pancake_core ${PANCAKE_CORE_SOURCES} ${PANCAKE_HEADERS})
     target_compile_features(pancake_core PUBLIC cxx_std_20)
     target_include_directories(pancake_core PUBLIC
-        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${PANCAKE_VERSION_DIR})
     target_link_libraries(pancake_core PUBLIC MPI::MPI_CXX)
+    if(WIN32)
+        target_link_libraries(pancake_core PUBLIC shell32)  # CommandLineToArgvW
+    endif()
     if(MINGW)
         target_compile_definitions(pancake_core PUBLIC
             PETSC_FUNCTION_NAME_CXX=__func__
@@ -366,7 +409,8 @@ if(WIN32 AND PANCAKE_BUILD_GUI)
         ${CMAKE_CURRENT_SOURCE_DIR}/src
         ${CMAKE_CURRENT_SOURCE_DIR}/src/gui
         ${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb
-        ${PANCAKE_GUI_GENERATED_DIR})
+        ${PANCAKE_GUI_GENERATED_DIR}
+        ${PANCAKE_VERSION_DIR})
     # windres resolves resource paths relative to its include dirs.
     set_source_files_properties(src/gui/pancake_gui.rc PROPERTIES
         INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}/src

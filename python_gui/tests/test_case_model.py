@@ -25,7 +25,7 @@ import pytest
 
 from pancake_gui import estimates as estimates_module
 from pancake_gui.angle_reference import AngleZero, angle_axis_start, angle_zero_position, display_angle
-from pancake_gui.case_model import (AnalysisType, CaseModel, FeedType, GasModel, MeshLevel,
+from pancake_gui.case_model import (AnalysisType, CaseModel, FeedType, GasModel, LoadTableBody, MeshLevel,
                                     case_meta, config_key_values, from_config, new_case_template,
                                     read_gui_meta, to_config, unsupported_reason, uses_coupled)
 from pancake_gui.case_status import Light, Node, StatusInputs, compute_status
@@ -294,6 +294,7 @@ def test_new_case_defaults_and_mapping(solver, fw68d, example_pair, tmp_path):
     m.analysis = AnalysisType.Transient
     m.load_table.file = DATA / "os_load_130hz.csv"
     m.load_table.frequency_hz = 130.0
+    m.load_table.applies_to = LoadTableBody.Shaft
     m.moving_mass = 0.686
     m.revolutions = 2.0
     m.steps_per_revolution = 1440
@@ -310,6 +311,7 @@ def test_new_case_defaults_and_mapping(solver, fw68d, example_pair, tmp_path):
     assert r.thermal and r.saturated and r.dissolved_gas and r.mesh_level == MeshLevel.Fine, \
         "model choices read back"
     assert close(cfg.get_float("dt"), 1.0 / 130.0 / 1440.0, 1e-12), "1440 steps per revolution at 130 Hz"
+    assert cfg.get("load_table_applies_to") == "SHAFT", "the load-table body is written to the case"
     # Thermal transient (rev. 3): simplified thermal model, FBNS, validates.
     assert unsupported_reason(m, pair) == "", "thermal transient is supported"
     assert (cfg.get("cross_film_thermal_model") == "POLYNOMIAL"

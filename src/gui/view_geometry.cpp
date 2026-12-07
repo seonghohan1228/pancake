@@ -198,7 +198,7 @@ void GuiApp::draw_geometry_view(ImVec2 size) {
                                                                                 gui::AnalysisType::Transient;
     bool load_from_table = false;
     if (case_.analysis == gui::AnalysisType::Transient && !case_.load_table.file.empty()) {
-        // The table is the load on the moving bearing; the shaft carries the opposite.
+        // Shaft load: the table itself, or the opposite of a table of bearing loads.
         double sum_x = 0.0, sum_y = 0.0;
         for (const LoadRow& row : load_rows_) {
             if (case_.load_table.format == gui::LoadFormat::MagnitudeDirection) {
@@ -212,7 +212,8 @@ void GuiApp::draw_geometry_view(ImVec2 size) {
         sum_x *= case_.load_table.scale;
         sum_y *= case_.load_table.scale;
         load_known = std::hypot(sum_x, sum_y) > 0.0;
-        if (load_known) load_deg = wrap_deg(std::atan2(sum_y, sum_x) / kDeg + 180.0);
+        const double to_shaft = case_.load_table.applies_to == gui::LoadTableBody::Shaft ? 0.0 : 180.0;
+        if (load_known) load_deg = wrap_deg(std::atan2(sum_y, sum_x) / kDeg + to_shaft);
         load_from_table = true;
         hmin_deg = load_deg;
         hmax_deg = load_deg + 180.0;

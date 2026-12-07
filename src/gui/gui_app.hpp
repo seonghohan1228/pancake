@@ -63,6 +63,7 @@ struct RunRecord {
     bool results_ready = false;           // key results parsed from the last step
     std::string results_error;
     gui::KeyResults results;
+    std::string solver_version;           // first log line of the run ("pancake 1.0.0 (...)")
 };
 
 class GuiApp {
@@ -77,6 +78,10 @@ public:
     std::filesystem::path startup_case;
     std::filesystem::path startup_screenshots;
     bool startup_run = false;               // --run: run the opened case, write key results
+    /// --run result for the process exit code: 0 finished and converged, 1 failed
+    /// or not runnable, 4 not converged (as pancake.exe); message names the cause.
+    int scripted_exit_code = 0;
+    std::string scripted_message;
     /// Scripted session (--run or --screenshots): reads the user's settings and
     /// layout but never writes them, so a test run leaves the user's GUI as it was.
     bool scripted() const { return startup_run || !startup_screenshots.empty(); }

@@ -32,6 +32,9 @@ enum class FeedType { Hole, Groove };
 enum class MeshLevel { Coarse, Medium, Fine, Custom };
 enum class LoadAbscissa { CrankAngle, Time };
 enum class LoadFormat { MagnitudeDirection, Components };
+/// Body a load table describes (load_table_applies_to). The solver moves the
+/// bearing: Bearing rows are applied as written, Shaft rows reversed.
+enum class LoadTableBody { Bearing, Shaft };
 
 /// Cells around x along the film for a mesh level (Custom returns {0, 0}).
 void mesh_level_cells(MeshLevel level, int& n_theta, int& n_z);
@@ -53,6 +56,7 @@ struct LoadTableInput {
     std::filesystem::path file;
     LoadAbscissa abscissa = LoadAbscissa::CrankAngle;
     LoadFormat format = LoadFormat::MagnitudeDirection;
+    LoadTableBody applies_to = LoadTableBody::Bearing;
     double frequency_hz = 0.0;     // crank-angle tables: cycles per second
     double phase_offset_deg = 0.0;
     double scale = 1.0;
