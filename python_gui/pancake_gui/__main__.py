@@ -174,7 +174,10 @@ def main(argv: list[str] | None = None) -> int:
     app.build_ui()
     app.init()
 
-    icon = Path(__file__).resolve().parent.parent.parent / "src" / "pancake.ico"
+    # Release folder: python_gui\pancake.ico; source tree: src/pancake.ico.
+    package = Path(__file__).resolve().parent
+    icon = next((p for p in (package.parent / "pancake.ico", package.parent.parent / "src" / "pancake.ico")
+                 if p.exists()), package.parent / "pancake.ico")
     dpg.create_viewport(title="Pancake - journal bearing solver", width=window_w, height=window_h,
                         min_width=int(880 * scale), min_height=int(560 * scale), disable_close=True,
                         clear_color=theme.rgba255(theme.CLEAR),

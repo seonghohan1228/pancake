@@ -1,5 +1,12 @@
 # Change Log
 
+## 2026-12-07 - Python GUI: window icon in the release folder
+
+- The Python GUI looks for `pancake.ico` next to its package first (the release
+  folder ships `python_gui\pancake.ico`), then in `src/` of the source tree.
+  Why: the release has no `src/`, so the window had no icon (second LGE
+  acceptance check; the fallback was silent).
+
 ## 2026-12-07 - LGE acceptance fixes: strict case parsing, Unicode paths, `--run` exit code, version, load-table body (`lge-release-fixes`)
 
 An independent acceptance check of the LGE release (2026-12-07) found these; each is
