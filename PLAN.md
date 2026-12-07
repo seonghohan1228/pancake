@@ -351,6 +351,13 @@ Plan: `docs/GUI_LGE_PLAN.md` (approved 2026-11-26, D1-D8 as recommended).
 - [ ] Gas on only where gas-off p_min < p_bub(0.274, T); others recorded as
       "no release: gas on = gas off".
 
+### Recalibrated A-F inputs (`codex/lge-recalibrated-inputs`) — 2026-10-23
+- [x] Document load recalibration and parasitic re-measurement; build recalibrated experiment JSON.
+- [x] Rerun A-F with recalibrated loads (driver, full thermal closure); summarize errors. Done 2026-10-23.
+- [x] Mixed lubrication on A/B at recalibrated loads: zero asperity load. Done 2026-10-23.
+- [ ] Correct the F_5/2 fit citation in `mixed_lubrication.hpp` (Hu et al. 1994).
+- [ ] Wet/loaded parasitic reference and known-mass load check (experimental, outside this repo).
+
 ### Audit quick-win batch (`codex/audit-quickwins`) — priority-queue item 2
 
 Complete 2026-08-05. Evidence and the deliberate exclusions are in
@@ -2922,3 +2929,14 @@ historical runs and all failures remain preserved.
 - [ ] Diagnose refinement_M02 cross-film energy linear-solve failure at the
   recalibrated 2003 N load.
 - [ ] Rerun the selected gas-off/gas-on P01-P10 with recalibrated loads if needed.
+
+## 2026-10-28: Contact-model merge
+
+- [x] Inventory branches, bundles and runs (two parallel contact models).
+- [x] Port exact F5/2, direct K and legacy keys onto the 75299d8 model; tests.
+- [x] Sourced parameter file and prepared merge checks (`cases/02g_contact_merge_check`).
+- [ ] Native Windows build and CTest of `codex/integrate-2026-10`.
+- [ ] Run 02g (af-smooth, af-contact A/B, mixture) when Seongho approves; then
+  fast-forward `main`, tag `lge-2026-10`, delete retired branches.
+- [ ] Reconcile `wip/thermal-sensitivity-20261012` with current `run_steady.py`
+  (edited on a base older than `3f75685`) and merge it as its own branch.
